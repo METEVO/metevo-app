@@ -258,6 +258,15 @@ export function usePaymentFlow() {
       '../services/metevo/secure-store'
     );
     setNote(null);
+    const available = walletRef.current?.balanceUsdmBaseUnits ?? null;
+    if (
+      available !== null &&
+      proposal.expected !== undefined &&
+      proposal.expected.assetAmountBaseUnits > available
+    ) {
+      failWith('Not enough USDm for this payment. Nothing was submitted.');
+      return;
+    }
     // A device without any screen lock cannot show the prompt: the tap on
     // "Confirm payment" is the user's confirmation there.
     const deviceLocked = await hasDeviceLock().catch(() => true);
