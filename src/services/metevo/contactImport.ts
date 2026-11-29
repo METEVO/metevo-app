@@ -24,7 +24,12 @@ export interface ContactImportReview extends QueuedContact {
   existingName: string | null;
   /** Local name of the pending contact this link completes, if any. */
   pendingName: string | null;
+  /** Which saved detail the link repeats. It proves only that the sender
+   * knows that detail, never that the node belongs to the person. */
+  pendingMatch: PendingMatch | null;
 }
+
+export type PendingMatch = 'phone' | 'email' | 'phone-and-email';
 
 export interface ContactImportSnapshot {
   active: ContactImportReview | null;
@@ -47,6 +52,12 @@ function matchingPending(pending: PendingContact[], contact: SharedContact): Pen
   return pending.find((entry) =>
     (contact.phone !== undefined && entry.phone === contact.phone) ||
     (contact.email !== undefined && entry.email === contact.email)) ?? null;
+}
+
+function describePendingMatch(entry: PendingContact, contact: SharedContact): PendingMatch {
+  const phone = contact.phone !== undefined && entry.phone === contact.phone;
+  const email = contact.email !== undefined && entry.email === contact.email;
+  return phone && email ? 'phone-and-email' : phone ? 'phone' : 'email';
 }
 
 function sharedDetails(contact: SharedContact): ContactDetails {
@@ -130,6 +141,7 @@ export class ContactImportController {
       name: entry.contact?.name ?? '',
       existingName: null,
       pendingName: null,
+      pendingMatch: null,
       stage: entry.contact === null ? 'invalid' : 'loading',
     });
     if (entry.contact !== null) void this.prepare(entry.id);
@@ -163,6 +175,7 @@ export class ContactImportController {
         stage: existing ? 'duplicate' : 'review',
         existingName: existing?.name ?? null,
         pendingName: pending?.name ?? null,
+        pendingMatch: pending ? describePendingMatch(pending, active.contact) : null,
         error: conflict,
       });
     } catch {

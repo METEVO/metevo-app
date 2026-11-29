@@ -5,7 +5,7 @@ import { useTheme, useThemedStyles, type MetevoTheme } from '../../design/ThemeC
 import { useContactImport } from '../../hooks/useContactImport';
 import { MAX_CONTACT_NAME_CHARACTERS } from '../../services/metevo/contactLink';
 import { speakEnglish } from '../../utils/speaker';
-import { replyForContactImport } from '../../voice/replies';
+import { pendingMatchCaption, replyForContactImport } from '../../voice/replies';
 import { useAttentionSignal } from '../AttentionSignal';
 import { layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
@@ -77,7 +77,7 @@ export function ImportContactCard({ onClearIntent }: IntentCardProps) {
         <ContactDetailLines phone={active.contact.phone} email={active.contact.email} />
       )}
       {active.stage === 'review' && active.pendingName !== null && (
-        <Text style={theme.typography.caption}>This completes {active.pendingName}, who you asked for a contact.</Text>
+        <Text style={theme.typography.caption}>{pendingMatchCaption(active.pendingName, active.pendingMatch)}</Text>
       )}
       {active.contact !== null && (
         <Text style={theme.typography.caption} selectable accessibilityLabel={`Node public key ${active.contact.nodePubkey}`}>
