@@ -10,7 +10,7 @@ function setup(enabled = true) {
     payInvoice: jest.fn(async () => ({ paymentHash: hash })), checkPayment: async () => 'settled',
     createRgbReceiveInvoice: async () => ({ invoice: 'rgb:receive', recipientId: 'receiver' }),
     claim: async () => ({ paymentHash: hash, assetId: 'rgb:usdm', assetAmount: 100000000, status: 'delivered' }),
-    verifyDelivery: async () => true, now: () => 1000, sleep: async () => {},
+    listTransferIds: async () => [], verifyDelivery: async () => true, now: () => 1000, sleep: async () => {},
   };
   const ports: SwapFlowPorts = { enabled: () => enabled, expectedAssetId: () => 'rgb:usdm', ledger: () => ledger, purchase, authorize: jest.fn(async () => {}), announce: jest.fn(), now: () => 1000 };
   const flow = new SwapFlow(ports, { draft: '1' });

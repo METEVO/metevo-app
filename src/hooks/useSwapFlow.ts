@@ -23,7 +23,9 @@ export function useSwapFlow(start: SwapFlowStart) {
         payInvoice: (invoice) => getRuntime().ports.payInvoice(invoice),
         checkPayment: (hash) => getRuntime().ports.checkPayment(hash),
         createRgbReceiveInvoice: (asset, amount) => getRuntime().ports.createRgbReceiveInvoice(asset, amount),
-        verifyDelivery: (recipient, asset, amount) => getRuntime().ports.verifyDelivery(recipient, asset, amount),
+        listTransferIds: () => getRuntime().ports.listTransferIds(),
+        verifyDelivery: (recipient, asset, amount, before) => getRuntime().ports.verifyDelivery(recipient, asset, amount, before),
+        recordDelivered: (order) => getRuntime().ports.recordDelivered?.(order) ?? Promise.resolve(),
         now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       },
       async authorize(reason) {

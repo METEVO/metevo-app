@@ -14,6 +14,10 @@ jest.mock('../../src/config/env', () => ({
   },
 }));
 jest.mock('../../src/services/swap/purchaseStore', () => ({ purchaseLedgerFor: () => mockLedger }));
+const mockRecordSettledPayment = jest.fn(async (_entry: unknown) => undefined);
+jest.mock('../../src/services/metevo/paymentJournal', () => ({
+  recordSettledPayment: (entry: unknown) => mockRecordSettledPayment(entry),
+}));
 jest.mock('../../src/services/metevo/relayClient', () => ({ loadRelayClient: async () => ({ claim: mockClaim }) }));
 import { purchaseRuntime, resumePurchaseOrders } from '../../src/services/swap/purchaseRuntime';
 
@@ -36,6 +40,7 @@ beforeEach(() => {
     save: async (rows) => { mockRows = rows; },
   });
   mockClaim.mockClear();
+  mockRecordSettledPayment.mockClear();
 });
 
 function setup() {
@@ -104,4 +109,29 @@ test('bare/phone InsufficientFunds rejection maps to PaymentValidationError so t
   rejection.name = 'InsufficientFunds';
   submitPayment.mockRejectedValueOnce(rejection);
   await expect(runtime.ports.payInvoice(quote.invoice)).rejects.toBeInstanceOf(PaymentValidationError);
+});
+
+test('a transfer that existed before paying cannot mark the purchase as delivered', async () => {
+  mockRows = [{ ...mockRows[0], stage: 'receiving', transfersBefore: [transfer.transferId] }];
+  const { runtime, refreshTransfers } = setup();
+  await resumePurchaseOrders(runtime);
+  expect((await runtime.ledger.get(quote.paymentHash))?.stage).toBe('receiving');
+  refreshTransfers.mockResolvedValue([transfer, { ...transfer, transferId: '2' }]);
+  await resumePurchaseOrders(runtime);
+  expect((await runtime.ledger.get(quote.paymentHash))?.stage).toBe('delivered');
+});
+
+test('a delivered purchase lands in History and Spending', async () => {
+  const { runtime } = setup();
+  await resumePurchaseOrders(runtime);
+  expect(mockRecordSettledPayment).toHaveBeenCalledTimes(1);
+  expect(mockRecordSettledPayment).toHaveBeenCalledWith({
+    direction: 'received', amountUsdm: 1, counterparty: 'USDm purchase', channel: 'remote', demo: false,
+  });
+});
+
+test('the transfer baseline is read from the connected wallet', async () => {
+  const { runtime, refreshTransfers } = setup();
+  refreshTransfers.mockResolvedValue([transfer, { ...transfer, transferId: '9' }]);
+  await expect(runtime.ports.listTransferIds()).resolves.toEqual(['1', '9']);
 });
