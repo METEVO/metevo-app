@@ -12,7 +12,7 @@ import { speakAnnouncement } from '../../services/spokenInteraction';
 import { useAttentionSignal } from '../AttentionSignal';
 import { layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
-import { IGNORE_BACK } from '../../utils/backActionStack';
+import { invoiceRequestBackAction, type InvoiceRequestStage } from '../../utils/cardBackActions';
 
 /**
  * The recipient's card for a relayed invoice request (the "Bob confirms"
@@ -20,8 +20,6 @@ import { IGNORE_BACK } from '../../utils/backActionStack';
  * whether the recipient's own node creates one. Nothing is created, and no
  * money moves, before the recipient taps Create invoice.
  */
-
-type InvoiceRequestStage = 'review' | 'creating' | 'sent' | 'declined' | 'error';
 
 const USDM_BASE_UNITS_PER_USD = 10 ** 8;
 
@@ -87,9 +85,7 @@ export function InvoiceRequestCard({
     }
     onClearIntent?.();
   }, [inbox, onClearIntent, request]);
-  useBackAction(
-    stage === 'creating' ? IGNORE_BACK : stage === 'review' ? leaveUnanswered : null,
-  );
+  useBackAction(invoiceRequestBackAction(stage, leaveUnanswered));
 
   const accept = useCallback(async () => {
     if (request === null) {

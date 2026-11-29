@@ -13,6 +13,7 @@ import { layout, scale } from '../components/styles';
 import { ENV } from '../config/env';
 import { useTheme, useThemedStyles, type MetevoTheme } from '../design/ThemeContext';
 import { designFrameWidth } from '../design/theme';
+import { BackActionProvider } from '../hooks/useBackAction';
 import { InvoiceInboxProvider, useInvoiceInbox } from '../hooks/useInvoiceInbox';
 import { useIntents } from '../hooks/useIntents';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
@@ -149,62 +150,66 @@ function HomeShell({ session }: { session: WalletSession }) {
         sats={formatSats(session.wallet?.btcSpendableSat ?? null)}
       />
 
-      {nodeOffline ? (
-        <TaskPanel variant="attention">
-          <View style={styles.statusPanel}>
-            <View style={styles.statusCopy}>
-              <Text style={styles.statusTitle}>{'Wallet unavailable'}</Text>
-              <Text style={styles.statusBody}>No payment was submitted.</Text>
-              <Text style={styles.statusBody}>Reconnect to continue.</Text>
+      {/* Above every panel: with a card open, Back still closes it while the
+          offline, error, connecting or provisioning panel stands in for it. */}
+      <BackActionProvider active={intent !== null} onFallback={() => simulateIntent(null)}>
+        {nodeOffline ? (
+          <TaskPanel variant="attention">
+            <View style={styles.statusPanel}>
+              <View style={styles.statusCopy}>
+                <Text style={styles.statusTitle}>{'Wallet unavailable'}</Text>
+                <Text style={styles.statusBody}>No payment was submitted.</Text>
+                <Text style={styles.statusBody}>Reconnect to continue.</Text>
+              </View>
+              <ActionButton
+                label="Reconnect"
+                variant="outlined"
+                attention
+                onPress={() => void session.openWallet()}
+              />
             </View>
-            <ActionButton
-              label="Reconnect"
-              variant="outlined"
-              attention
-              onPress={() => void session.openWallet()}
-            />
-          </View>
-        </TaskPanel>
-      ) : session.errorMessage !== null ? (
-        <TaskPanel variant="attention">
-          <View style={styles.statusPanel}>
-            <View style={styles.statusCopy}>
-              <Text style={styles.statusTitle}>{'The wallet did not connect'}</Text>
-              <Text style={styles.statusBody}>{session.errorMessage}</Text>
+          </TaskPanel>
+        ) : session.errorMessage !== null ? (
+          <TaskPanel variant="attention">
+            <View style={styles.statusPanel}>
+              <View style={styles.statusCopy}>
+                <Text style={styles.statusTitle}>{'The wallet did not connect'}</Text>
+                <Text style={styles.statusBody}>{session.errorMessage}</Text>
+              </View>
+              <ActionButton
+                label="Try again"
+                variant="primary"
+                onPress={() => void session.openWallet()}
+              />
             </View>
-            <ActionButton
-              label="Try again"
-              variant="primary"
-              onPress={() => void session.openWallet()}
-            />
-          </View>
-        </TaskPanel>
-      ) : connecting ? (
-        <TaskPanel>
-          <View style={styles.statusCopy}>
-            <Text style={styles.panelTitle}>{'Connecting to your wallet node…'}</Text>
-            <Text style={styles.statusBody}>
-              Balances and payments appear as soon as it is ready.
-            </Text>
-          </View>
-        </TaskPanel>
-      ) : channelProvisioning ? (
-        <TaskPanel>
-          <View style={styles.statusCopy}>
-            <Text style={styles.panelTitle}>{'Opening your USDm channel…'}</Text>
-            <Text style={styles.statusBody}>
-              Sending and receiving unlock when it is ready.
-            </Text>
-          </View>
-        </TaskPanel>
-      ) : (
-        <DynamicFrame
-          intent={intent}
-          onClearIntent={() => simulateIntent(null)}
-          onSelectIntent={(next) => simulateIntent(next)}
-          payload={payload}
-        />
-      )}
+          </TaskPanel>
+        ) : connecting ? (
+          <TaskPanel>
+            <View style={styles.statusCopy}>
+              <Text style={styles.panelTitle}>{'Connecting to your wallet node…'}</Text>
+              <Text style={styles.statusBody}>
+                Balances and payments appear as soon as it is ready.
+              </Text>
+            </View>
+          </TaskPanel>
+        ) : channelProvisioning ? (
+          <TaskPanel>
+            <View style={styles.statusCopy}>
+              <Text style={styles.panelTitle}>{'Opening your USDm channel…'}</Text>
+              <Text style={styles.statusBody}>
+                Sending and receiving unlock when it is ready.
+              </Text>
+            </View>
+          </TaskPanel>
+        ) : (
+          <DynamicFrame
+            intent={intent}
+            onClearIntent={() => simulateIntent(null)}
+            onSelectIntent={(next) => simulateIntent(next)}
+            payload={payload}
+          />
+        )}
+      </BackActionProvider>
 
       <View style={styles.spacer} />
 

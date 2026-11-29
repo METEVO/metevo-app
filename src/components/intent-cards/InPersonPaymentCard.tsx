@@ -7,7 +7,7 @@ import SuccessVoice from '../../assets/voice_success_dark.svg';
 import { ENV } from '../../config/env';
 import { useBackAction } from '../../hooks/useBackAction';
 import { useInPersonPayment } from '../../hooks/useInPersonPayment';
-import { IGNORE_BACK } from '../../utils/backActionStack';
+import { inPersonBackAction } from '../../utils/cardBackActions';
 import type { InPersonProposal } from '../../hooks/useInPersonPayment';
 import { useThemedStyles, MetevoTheme } from '../../design/ThemeContext';
 import { useAttentionSignal } from '../AttentionSignal';
@@ -32,7 +32,7 @@ export function InPersonPaymentCard({ onClearIntent }: IntentCardProps) {
     cancel();
     onClearIntent?.();
   }, [cancel, onClearIntent]);
-  useBackAction(stage === 'paying' || stage === 'watching' ? IGNORE_BACK : finish);
+  useBackAction(inPersonBackAction(stage, finish));
 
   React.useEffect(() => {
     if (stage === 'idle') {
