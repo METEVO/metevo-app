@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RuntimeSnapshot, voiceRuntime } from '../ai/qvacRuntime';
 import { transcribeAudio } from '../ai/whisper';
 import { parseWalletInstruction } from '../ai/qwen';
+import { createClipHandoff } from '../voice/clipHandoff';
 import { cleanTranscript } from '../voice/stt';
 import { understandTranscript } from '../voice/intents';
 import {
@@ -56,8 +57,9 @@ export function useVoiceAssistant(
   );
 
   // The recorder reports the finished clip here; the orchestrator's stop
-  // port awaits it through a deferred so the turn continues seamlessly.
-  const clipDeferred = useRef<((uri: string | null) => void) | null>(null);
+  // port takes it through the handoff, also when the silence auto-stop
+  // finished it before the button was released.
+  const clipHandoff = useRef(createClipHandoff()).current;
   const [lastClipUri, setLastClipUri] = useState<string | null>(null);
   const onRecordingFinishedRef = useRef(onRecordingFinished);
   onRecordingFinishedRef.current = onRecordingFinished;
@@ -65,13 +67,11 @@ export function useVoiceAssistant(
   getBalancesRef.current = options?.getBalances;
   const onClip = useCallback(
     (uri: string | null) => {
-      const resolve = clipDeferred.current;
-      clipDeferred.current = null;
       setLastClipUri(uri);
-      resolve?.(uri);
+      clipHandoff.deliver(uri);
       onRecordingFinishedRef.current?.(uri);
     },
-    [],
+    [clipHandoff],
   );
 
   const recorder = useAudioRecorder(onClip);
@@ -109,15 +109,12 @@ export function useVoiceAssistant(
   onActionRef.current = onAction;
   const ports: OrchestratorPorts = {
     startRecording: async () => {
+      clipHandoff.reset();
       await recorder.start();
     },
-    stopRecording: () => {
-      return new Promise<string | null>((resolve) => {
-        clipDeferred.current = resolve;
-        void recorder.stop();
-      });
-    },
+    stopRecording: () => clipHandoff.take(recorder.stop),
     cancelRecording: () => {
+      clipHandoff.reset();
       void recorder.stop();
     },
     prepareStt: () => voiceRuntime.ensure('stt'),
