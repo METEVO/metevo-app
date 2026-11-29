@@ -19,6 +19,25 @@ Send a four-byte SELECT (`00 A4 00 00`) with an APDU-capable reader: expect
 `6D00`, no process crash. Repeat a SELECT whose declared AID length exceeds
 the supplied data. These checks need real NFC hardware.
 
-Current evidence: device acceptance has **not** been rerun for these changes.
-The editing environment cannot start ADB. Do not mark this gate passed until
-both phones have been tested and the sanitized outputs are attached.
+## Current evidence
+
+Two-phone run on 2026-11-29, release APK built from `de30f89`, SHA-256
+`0c9b4a53f0c334086f155b664a98920b8a13f7b837e2b01a118edac50389ce8a`, same file on both phones: Xiaomi 17 (Android 16) and Xiaomi 11
+(Android 14).
+
+- HCE routing: `scripts/check-hce-registration.sh` reports OK for both AIDs
+  on both phones. Each AID has its own METEVO service as `*DEFAULT*`. The
+  sanitized `dumpsys nfc` lines are attached to #9.
+- Contact over NFC, both directions: Xiaomi 17 → Xiaomi 11 and Xiaomi 11 →
+  Xiaomi 17. Each phone logged `nfc:read`, `import:review` and
+  `import:saved`.
+- Cancel with the Xiaomi 17 as receiver: `import:review`, then
+  `import:closed` with no `import:saved`.
+- No app crash on either phone.
+
+The background, lock and closed-screen checks were run on 2026-11-17 (APK from
+`d039106`, same NFC code) and passed in both directions. They were not
+repeated on 2026-11-29.
+
+Not verified: the raw APDU checks (no reader available) and the reader
+enable/disable race.
