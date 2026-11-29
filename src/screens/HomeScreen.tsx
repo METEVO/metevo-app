@@ -120,6 +120,7 @@ function HomeShell({ session }: { session: WalletSession }) {
     const next = pendingHomeEvent({
       walletReady,
       cardBusy: intent !== null,
+      invoiceCardOpen: intent === 'invoice-request',
       voiceBusy: voice.phase !== 'idle',
       hasInvoice: pending !== null && openedRequestRef.current !== pending.requestId,
       hasContact: contactImport !== null || pendingCount > 0,
