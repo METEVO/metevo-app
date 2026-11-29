@@ -3,6 +3,7 @@ import { BackHandler, Text, TextInput, View } from 'react-native';
 
 import { useTheme, useThemedStyles, type MetevoTheme } from '../../design/ThemeContext';
 import { useContactImport } from '../../hooks/useContactImport';
+import { CHECK_WORDS_IMPORT_ADVICE } from '../../services/metevo/contactCheckWords';
 import { MAX_CONTACT_NAME_CHARACTERS } from '../../services/metevo/contactLink';
 import { speakEnglish } from '../../utils/speaker';
 import { replyForContactImport } from '../../voice/replies';
@@ -54,7 +55,7 @@ export function ImportContactCard({ onClearIntent }: IntentCardProps) {
       <Text style={theme.typography.title} accessibilityRole="header">{title}</Text>
       <Text style={theme.typography.body} accessibilityLiveRegion="polite">{message}</Text>
       {active.contact !== null && active.stage === 'review' && (
-        <ContactCheckWords nodePubkey={active.contact.nodePubkey} />
+        <ContactCheckWords nodePubkey={active.contact.nodePubkey} showHint={false} />
       )}
       {active.stage === 'review' && (
         <TextInput
@@ -98,9 +99,7 @@ export function ImportContactCard({ onClearIntent }: IntentCardProps) {
         </Text>
       )}
       {active.stage === 'review' && (
-        <Text style={theme.typography.caption}>
-          The name does not prove who sent it. Ask them to read the check words on their phone: they must be the same.
-        </Text>
+        <Text style={theme.typography.caption}>{CHECK_WORDS_IMPORT_ADVICE}</Text>
       )}
     </View>
   );

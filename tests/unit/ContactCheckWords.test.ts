@@ -1,4 +1,9 @@
-import { CHECK_WORD_COUNT, contactCheckWords } from '../../src/services/metevo/contactCheckWords';
+import {
+  CHECK_WORD_COUNT,
+  CHECK_WORDS_IMPORT_ADVICE,
+  CHECK_WORDS_IN_PERSON_HINT,
+  contactCheckWords,
+} from '../../src/services/metevo/contactCheckWords';
 
 jest.mock('expo-secure-store', () => ({}));
 
@@ -27,5 +32,16 @@ describe('contact check words', () => {
 
   test('refuse an invalid node', () => {
     expect(() => contactCheckWords('Maria')).toThrow('pubkey');
+  });
+});
+
+describe('check words advice', () => {
+  test.each([CHECK_WORDS_IMPORT_ADVICE, CHECK_WORDS_IN_PERSON_HINT])('asks for an in-person comparison: %s', (copy) => {
+    expect(copy).toMatch(/in person/i);
+    expect(copy).toMatch(/never over a call or a message|never read them over a call or a message/i);
+  });
+
+  test('the import advice no longer suggests having the words read out', () => {
+    expect(CHECK_WORDS_IMPORT_ADVICE).not.toMatch(/ask them to read/i);
   });
 });
