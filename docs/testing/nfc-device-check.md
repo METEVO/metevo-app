@@ -1,7 +1,15 @@
 # NFC device acceptance
 
+This repository has no CI: every check below is manual and must be run
+before a release that touches NFC.
+
+Run `npm run test:android` once: it compiles and runs the Kotlin unit tests
+in `android/app/src/test`, which `assembleRelease` never builds.
+
 Run `npm run test:nfc:device -- SERIAL` on **each** of two unlocked Android
-phones after installing the release APK. A missing AID fails the command.
+phones after installing the release APK. Each METEVO AID must have its own
+METEVO service as the `*DEFAULT*` route; a missing AID, a route owned by
+another app or an AID with no default fails the command.
 Record the commit SHA, APK checksum, phone model and Android version. Attach
 the command output (only the AID routing lines, no contact/session payloads)
 to the PR. Unit tests and a successful build do not prove device routing.
