@@ -170,6 +170,10 @@ const baseAppEnvSchema = z.object({
   /** TCP port the receiver's Wi-Fi Direct group serves the invoice fetch
    * protocol on (the group runs on the 192.168.49.x subnet). */
   EXPO_PUBLIC_LOCAL_LINK_PORT: intFromEnv(48_444, 1024, 65_535),
+  // --- Contacts ---------------------------------------------------------------
+  // Demo stand-in for "Ask for METEVO contact": answers with a made-up,
+  // payable contact. Off unless a demo build turns it on explicitly.
+  EXPO_PUBLIC_DEMO_CONTACT_RELAY: boolFromEnv('false'),
 });
 
 export const appEnvSchema = baseAppEnvSchema.superRefine((env, context) => {

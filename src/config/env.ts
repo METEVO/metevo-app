@@ -6,7 +6,12 @@ import { AppEnv, appEnvSchema, EnvInput } from './schema';
  * time; other loaders (scripts, later phases) can feed `EnvInput` the same
  * way.
  */
-const RAW_ENV: EnvInput = { ...process.env };
+const RAW_ENV: EnvInput = {
+  ...process.env,
+  // Expo inlines a public key into a release bundle only through a literal
+  // property access.
+  EXPO_PUBLIC_DEMO_CONTACT_RELAY: process.env.EXPO_PUBLIC_DEMO_CONTACT_RELAY,
+};
 
 let cached: AppEnv | null = null;
 

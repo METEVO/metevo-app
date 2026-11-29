@@ -90,15 +90,20 @@ function demoNodePubkey(requestId: string): string {
   return `02${seed.padStart(64, '0').slice(-64)}`;
 }
 
-let sessionRelay: ContactRequestRelay | null = null;
+let demoSessionRelay: ContactRequestRelay | null = null;
 
-/** One relay per session, so mock requests survive the panel closing.
- * serverMode comes from relayAvailable(): mock wallets use the demo relay. */
-export function getContactRequestRelay(serverMode: boolean): ContactRequestRelay {
-  sessionRelay ??= serverMode
-    ? createUnavailableContactRequestRelay()
-    : createMockContactRequestRelay({
-      answer: (to, requestId) => ({ name: 'Demo contact', nodePubkey: demoNodePubkey(requestId), ...to }),
-    });
-  return sessionRelay;
+/**
+ * The demo relay only when a build turns EXPO_PUBLIC_DEMO_CONTACT_RELAY on
+ * (it fabricates a payable contact); otherwise the LSP seam, which reports
+ * itself unavailable until the server side exists. The demo relay is kept
+ * for the session, so its requests survive the panel closing.
+ */
+export function getContactRequestRelay({ demo }: { demo: boolean }): ContactRequestRelay {
+  if (!demo) {
+    return createUnavailableContactRequestRelay();
+  }
+  demoSessionRelay ??= createMockContactRequestRelay({
+    answer: (to, requestId) => ({ name: 'Demo contact', nodePubkey: demoNodePubkey(requestId), ...to }),
+  });
+  return demoSessionRelay;
 }
