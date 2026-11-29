@@ -13,6 +13,7 @@ import { useWalletSession } from '../../hooks/useWalletSession';
 import { ENV } from '../../config/env';
 import { getLocalLink, isLocalLinkNative } from '../../services/localelink';
 import { recordSettledPayment, type PaymentChannel } from '../../services/metevo/paymentJournal';
+import { isReceiveOfAmount } from '../../services/metevo/transferWatcher';
 import { metevoDesignTokens } from '../../design/designTokens';
 import { scale, layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
@@ -185,7 +186,7 @@ export function ReceiveRequestCard({
       // payment hash; blind invoices fall back to the transfer watch.
       const pending = created.paymentHash
         ? watcher.watchPayment(created.paymentHash)
-        : watcher.watch();
+        : watcher.watch({ matches: isReceiveOfAmount(baseUnits) });
       publicWatchRef.current = pending;
       const result = await pending;
       publicWatchRef.current = null;
@@ -255,7 +256,7 @@ export function ReceiveRequestCard({
       if (cancelledRef.current) return;
       await link.startGroup(48_444);
       if (cancelledRef.current) return;
-      const { invoice } = await createUsdmInvoice(amountBaseUnits);
+      const { invoice, paymentHash } = await createUsdmInvoice(amountBaseUnits);
       if (cancelledRef.current) return;
       await link.serveInvoice({ sessionId, invoice });
       if (cancelledRef.current) return;
@@ -264,7 +265,9 @@ export function ReceiveRequestCard({
       // The payer taps, joins the group and pays the invoice; the watcher
       // owns the settlement outcome (attention pulse on start, then
       // success/error feedback on the terminal state).
-      const result = await watcher.watch();
+      const result = paymentHash
+        ? await watcher.watchPayment(paymentHash)
+        : await watcher.watch({ matches: isReceiveOfAmount(amountBaseUnits) });
       if (cancelledRef.current) {
         return; // user cancelled: the finally below already tore down
       }

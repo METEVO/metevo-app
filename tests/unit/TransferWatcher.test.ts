@@ -1,4 +1,5 @@
 import {
+  isReceiveOfAmount,
   mapTransferStatus,
   watchTransfersToTerminal,
   TransferInfo,
@@ -218,5 +219,67 @@ describe('watchTransfersToTerminal', () => {
 
     expect(result.status).toBe('unknown');
     expect(result.transfer).toBeNull();
+  });
+});
+
+describe('receive matching', () => {
+  const noDelay = () => Promise.resolve();
+  const tickingClock = () => {
+    let tick = 0;
+    return () => {
+      tick += 1_000;
+      return tick;
+    };
+  };
+
+  test('isReceiveOfAmount accepts only an incoming transfer of the exact amount', () => {
+    const matches = isReceiveOfAmount(2_000_000_000);
+    expect(matches(transfer({ kind: 'ReceiveBlind', amount: 2_000_000_000 }))).toBe(true);
+    expect(matches(transfer({ kind: 'ReceiveWitness', amount: 2_000_000_000 }))).toBe(true);
+    expect(matches(transfer({ kind: 'Send', amount: 2_000_000_000 }))).toBe(false);
+    expect(matches(transfer({ kind: 'ReceiveBlind', amount: 1_000_000_000 }))).toBe(false);
+    expect(matches(transfer({ kind: 'ReceiveBlind', amount: null }))).toBe(false);
+  });
+
+  test('an unrelated new transfer does not settle a matched watch', async () => {
+    const { refresh } = refreshFromQueue([
+      [],
+      [transfer({ transferId: 'other', kind: 'Send', status: 'Settled', amount: 2_000_000_000 })],
+      [transfer({ transferId: 'gift', kind: 'ReceiveBlind', status: 'Settled', amount: 500 })],
+    ]);
+
+    const result = await watchTransfersToTerminal({
+      refresh,
+      intervalMs: 10,
+      timeoutMs: 5_000,
+      delay: noDelay,
+      now: tickingClock(),
+      matches: isReceiveOfAmount(2_000_000_000),
+    });
+
+    expect(result.status).toBe('unknown');
+    expect(result.transfer).toBeNull();
+  });
+
+  test('the matching incoming transfer settles the watch', async () => {
+    const { refresh } = refreshFromQueue([
+      [],
+      [
+        transfer({ transferId: 'other', kind: 'Send', status: 'Settled', amount: 7 }),
+        transfer({ transferId: 'ours', kind: 'ReceiveBlind', status: 'Settled', amount: 2_000_000_000 }),
+      ],
+    ]);
+
+    const result = await watchTransfersToTerminal({
+      refresh,
+      intervalMs: 10,
+      timeoutMs: 10_000,
+      delay: noDelay,
+      now: tickingClock(),
+      matches: isReceiveOfAmount(2_000_000_000),
+    });
+
+    expect(result.status).toBe('settled');
+    expect(result.transfer?.transferId).toBe('ours');
   });
 });
