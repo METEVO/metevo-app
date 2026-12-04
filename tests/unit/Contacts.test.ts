@@ -76,8 +76,19 @@ describe('contact store (node id verification for in-person payments)', () => {
     await expect(rememberContact('alice', '03' + 'b'.repeat(64))).rejects.toThrow(
       'already uses that name',
     );
+    await expect(rememberContact('Alice\u200B', '03' + 'b'.repeat(64))).rejects.toThrow(
+      'invisible or control',
+    );
     // The same node can be renamed.
     await expect(rememberContact('Alice B.', PEER)).resolves.toMatchObject({ name: 'Alice B.' });
+  });
+
+  test('NFC-equivalent names collide across nodes and resolve identically', async () => {
+    await rememberContact('Caf\u00E9', PEER);
+    await expect(rememberContact('Cafe\u0301', '03' + 'b'.repeat(64))).rejects.toThrow(
+      'already uses that name',
+    );
+    await expect(findContactByName('Cafe\u0301')).resolves.toMatchObject({ nodePubkey: PEER });
   });
 
   test('forgetContact removes only the requested node', async () => {

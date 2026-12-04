@@ -15,7 +15,7 @@ const contact = { name: 'Maria', nodePubkey: NODE };
 const link = (query: string) => `metevo://contact?${query}`;
 
 describe('contact sharing v1', () => {
-  test.each(['Maria', 'Maria Rossi', 'Èdi + Ana & Co? #1', '李 小龙', 'A=B', '🙂']) (
+  test.each(['Maria', 'Maria Rossi', 'Àlice + Bob & Co? #1', '李 小龙', 'A=B', '🙂']) (
     'round-trips the name %s', (name) => {
       expect(decodeContactLink(encodeContactLink({ ...contact, name }))).toEqual({ ...contact, name });
     },
@@ -56,11 +56,25 @@ describe('contact sharing v1', () => {
     );
   });
 
-  test.each(['', '  ', 'a'.repeat(65), '🙂'.repeat(33), 'Maria\nBob', '\u202eBob', '\ud800']) (
+  test.each([
+    '', '  ', 'a'.repeat(65), '🙂'.repeat(33), 'Maria\nBob', '\u202eBob', '\ud800',
+    'Alice\u200B', 'Alice\u200F', 'Alice\u00AD', '\uFEFFAlice',
+  ]) (
     'rejects an invalid name', (name) => {
       expect(() => encodeContactLink({ ...contact, name })).toThrow(ContactLinkError);
     },
   );
+
+  test('NFC-normalizes equivalent names before encoding and decoding', () => {
+    const decomposed = 'Cafe\u0301';
+    const composed = 'Caf\u00E9';
+    expect(encodeContactLink({ ...contact, name: decomposed })).toBe(
+      encodeContactLink({ ...contact, name: composed }),
+    );
+    expect(decodeContactLink(link(`v=1&name=${encodeURIComponent(decomposed)}&node=${NODE}`)).name).toBe(
+      composed,
+    );
+  });
 
   test('enforces decoded-name bounds on input too', () => {
     expect(() => decodeContactLink(link(`v=1&name=${'a'.repeat(65)}&node=${NODE}`))).toThrow(

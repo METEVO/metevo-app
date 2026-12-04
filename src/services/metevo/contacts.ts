@@ -29,6 +29,10 @@ function normalizePubkey(nodePubkey: string): string {
   return nodePubkey.trim().toLowerCase();
 }
 
+function normalizeNameKey(name: string): string {
+  return name.trim().normalize('NFC').toLowerCase();
+}
+
 async function readIndex(): Promise<StoredContact[]> {
   const raw = await SecureStore.getItemAsync(CONTACTS_KEY);
   if (raw === null) {
@@ -58,9 +62,12 @@ export async function listContacts(): Promise<StoredContact[]> {
 /** Adds (or refreshes) a contact; idempotent per node pubkey. */
 export async function rememberContact(name: string, nodePubkey: string): Promise<StoredContact> {
   const pubkey = normalizePubkey(nodePubkey);
-  const trimmedName = name.trim();
+  const trimmedName = name.trim().normalize('NFC');
   if (trimmedName.length === 0) {
     throw new Error('contact name is required');
+  }
+  if (/[\u0000-\u001f\u007f-\u009f]|\p{Cf}/u.test(name)) {
+    throw new Error('contact name contains invisible or control characters');
   }
   if (!isValidNodePubkey(pubkey)) {
     throw new Error('contact node pubkey is invalid');
@@ -71,7 +78,7 @@ export async function rememberContact(name: string, nodePubkey: string): Promise
   const clash = contacts.find(
     (entry) =>
       entry.nodePubkey !== pubkey &&
-      entry.name.trim().toLowerCase() === trimmedName.toLowerCase(),
+      normalizeNameKey(entry.name) === normalizeNameKey(trimmedName),
   );
   if (clash !== undefined) {
     throw new Error('another contact already uses that name');
@@ -99,12 +106,12 @@ export async function isKnownContact(nodePubkey: string): Promise<boolean> {
 
 /** The contact whose label matches the spoken recipient (case-insensitive). */
 export async function findContactByName(name: string): Promise<StoredContact | null> {
-  const needle = name.trim().toLowerCase();
+  const needle = normalizeNameKey(name);
   if (needle.length === 0) {
     return null;
   }
   const contacts = await readIndex();
-  return contacts.find((entry) => entry.name.trim().toLowerCase() === needle) ?? null;
+  return contacts.find((entry) => normalizeNameKey(entry.name) === needle) ?? null;
 }
 
 /** The contact that owns a node pubkey, used to name an incoming request. */

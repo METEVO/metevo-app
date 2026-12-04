@@ -36,12 +36,12 @@ function utf8ByteLength(value: string): number {
 }
 
 export function normalizeContactName(name: string): string {
-  const trimmed = typeof name === 'string' ? name.trim() : '';
+  const trimmed = typeof name === 'string' ? name.trim().normalize('NFC') : '';
   if (
     trimmed.length === 0 ||
     [...trimmed].length > MAX_CONTACT_NAME_CHARACTERS ||
     utf8ByteLength(trimmed) > MAX_CONTACT_NAME_BYTES ||
-    /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(name)
+    /[\u0000-\u001f\u007f-\u009f]|\p{Cf}/u.test(name)
   ) {
     throw new ContactLinkError(
       'invalid-name',

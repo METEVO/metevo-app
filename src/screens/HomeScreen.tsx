@@ -148,6 +148,12 @@ function HomeShell({ session }: { session: WalletSession }) {
     : nodeOffline
       ? 'offline'
       : 'connected';
+  const queuedContactsNote =
+    pendingCount > 0
+      ? pendingCount === 1
+        ? '1 shared contact is waiting until the wallet connects.'
+        : `${pendingCount} shared contacts are waiting until the wallet connects.`
+      : null;
 
   return (
     <View style={styles.shell}>
@@ -165,6 +171,9 @@ function HomeShell({ session }: { session: WalletSession }) {
               <Text style={styles.statusTitle}>{'Wallet unavailable'}</Text>
               <Text style={styles.statusBody}>No payment was submitted.</Text>
               <Text style={styles.statusBody}>Reconnect to continue.</Text>
+              {queuedContactsNote !== null && (
+                <Text style={styles.statusBody}>{queuedContactsNote}</Text>
+              )}
             </View>
             <ActionButton
               label="Reconnect"
@@ -180,6 +189,9 @@ function HomeShell({ session }: { session: WalletSession }) {
             <View style={styles.statusCopy}>
               <Text style={styles.statusTitle}>{'The wallet did not connect'}</Text>
               <Text style={styles.statusBody}>{session.errorMessage}</Text>
+              {queuedContactsNote !== null && (
+                <Text style={styles.statusBody}>{queuedContactsNote}</Text>
+              )}
             </View>
             <ActionButton
               label="Try again"
