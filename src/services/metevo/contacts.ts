@@ -158,12 +158,14 @@ export async function rememberContact(
     ...(phone === undefined ? {} : { phone }),
     ...(email === undefined ? {} : { email }),
   };
-  const completed = pending.filter((entry) => sharesDetail(entry, savedDetails));
+  const completed =
+    pending.find((entry) => sameName(entry.name, trimmedName) && sharesDetail(entry, savedDetails)) ??
+    null;
   // A spoken name must resolve to exactly one node, so two contacts cannot
   // share a name: otherwise "send to Alice" could pay the wrong node.
   const clash =
     contacts.some((entry) => entry.nodePubkey !== pubkey && sameName(entry.name, trimmedName)) ||
-    pending.some((entry) => !completed.includes(entry) && sameName(entry.name, trimmedName));
+    pending.some((entry) => entry !== completed && sameName(entry.name, trimmedName));
   if (clash) {
     throw new Error('another contact already uses that name');
   }
@@ -179,10 +181,10 @@ export async function rememberContact(
     contacts.push(entry);
   }
   await SecureStore.setItemAsync(CONTACTS_KEY, JSON.stringify(contacts));
-  if (completed.length > 0) {
+  if (completed !== null) {
     await SecureStore.setItemAsync(
       PENDING_CONTACTS_KEY,
-      JSON.stringify(pending.filter((candidate) => !completed.includes(candidate))),
+      JSON.stringify(pending.filter((candidate) => candidate !== completed)),
     );
   }
   return entry;

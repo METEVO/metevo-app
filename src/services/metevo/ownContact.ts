@@ -38,7 +38,16 @@ export async function saveOwnContact(
   nodePubkey: string,
   details: ContactDetails = {},
 ): Promise<SharedContact> {
-  const contact = normalizeSharedContact({ name, nodePubkey, ...details });
+  const provided = normalizeSharedContact({ name, nodePubkey, ...details });
+  const existing = await readOwnContactDetails(nodePubkey);
+  const phone = provided.phone ?? existing.phone;
+  const email = provided.email ?? existing.email;
+  const contact = normalizeSharedContact({
+    name,
+    nodePubkey,
+    ...(phone === undefined ? {} : { phone }),
+    ...(email === undefined ? {} : { email }),
+  });
   encodeContactLink(contact);
   await SecureStore.setItemAsync(nameKey(nodePubkey), contact.name);
   await SecureStore.setItemAsync(

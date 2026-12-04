@@ -37,19 +37,30 @@ test('storage failures propagate so the UI can retry instead of claiming a saved
   expect(await readOwnContactName(NODE)).toBeNull();
 });
 
-test('optional phone and email are shared only when the user saved them', async () => {
+test('optional phone and email are kept field by field when saving again without them', async () => {
   expect(await readOwnContactDetails(NODE)).toEqual({});
-  expect(await saveOwnContact('Edi', NODE, { phone: '+39 333 123 4567', email: ' ' })).toEqual({
-    name: 'Edi', nodePubkey: NODE, phone: '+393331234567',
+  expect(await saveOwnContact('Alice', NODE, { phone: '+39 333 123 4567', email: ' ' })).toEqual({
+    name: 'Alice', nodePubkey: NODE, phone: '+393331234567',
   });
   expect(await readOwnContactDetails(NODE)).toEqual({ phone: '+393331234567' });
   expect(await readOwnContactDetails(OTHER_NODE)).toEqual({});
-  await saveOwnContact('Edi', NODE, {});
-  expect(await readOwnContactDetails(NODE)).toEqual({});
+
+  // Adding email preserves phone; calling without details or with blanks keeps both.
+  expect(await saveOwnContact('Alice', NODE, { email: 'Alice@Example.com' })).toEqual({
+    name: 'Alice', nodePubkey: NODE, phone: '+393331234567', email: 'alice@example.com',
+  });
+  await saveOwnContact('Alice R.', NODE);
+  expect(await readOwnContactDetails(NODE)).toEqual({
+    phone: '+393331234567', email: 'alice@example.com',
+  });
+  await saveOwnContact('Alice R.', NODE, { phone: ' ', email: '' });
+  expect(await readOwnContactDetails(NODE)).toEqual({
+    phone: '+393331234567', email: 'alice@example.com',
+  });
 });
 
 test('invalid phone or email is rejected before anything is stored', async () => {
-  await expect(saveOwnContact('Edi', NODE, { phone: '333' })).rejects.toThrow('country code');
+  await expect(saveOwnContact('Alice', NODE, { phone: '333' })).rejects.toThrow('country code');
   expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
 });
 

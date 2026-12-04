@@ -16,7 +16,7 @@ jest.mock('expo-secure-store', () => ({
   setItemAsync: jest.fn(async (key: string, value: string) => { mockStore.set(key, value); }),
 }));
 
-const ME = { name: 'Edi', nodePubkey: `02${'ab'.repeat(32)}` };
+const ME = { name: 'Alice', nodePubkey: `02${'ab'.repeat(32)}` };
 const THEM = `03${'cd'.repeat(32)}`;
 
 beforeEach(() => { mockStore.clear(); });

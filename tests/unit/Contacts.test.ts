@@ -168,13 +168,24 @@ describe('phone, email and pending contacts', () => {
     await expect(rememberPendingContact('Mary', { email: 'MARIA@example.com' })).rejects.toThrow('phone or email');
   });
 
-  test('an arriving METEVO contact completes the matching pending entry', async () => {
+  test('an arriving METEVO contact completes only one matching pending entry with the same name', async () => {
     await rememberPendingContact('Luca', { phone: '+393331234567' });
+    await rememberPendingContact('Work', { email: 'luca@example.com' });
     await rememberContact('Luca', OTHER, { phone: '+39 333 1234567', email: 'luca@example.com' });
-    await expect(listPendingContacts()).resolves.toEqual([]);
+    // Only Luca (same name + matching detail) is completed; Work stays pending.
+    await expect(listPendingContacts()).resolves.toMatchObject([{ name: 'Work', email: 'luca@example.com' }]);
     await expect(findContactByName('Luca')).resolves.toMatchObject({
       nodePubkey: OTHER, phone: '+393331234567', email: 'luca@example.com',
     });
+  });
+
+  test('re-adding an existing contact with a pending phone does not delete an unrelated pending entry', async () => {
+    await rememberContact('Maria', PEER);
+    await rememberPendingContact('Mamma', { phone: '+393339990000' });
+    await rememberContact('Maria', PEER, { phone: '+393339990000' });
+    await expect(listPendingContacts()).resolves.toMatchObject([
+      { name: 'Mamma', phone: '+393339990000' },
+    ]);
   });
 
   test('forgetPendingContact removes only that entry', async () => {
