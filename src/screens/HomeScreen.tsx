@@ -210,9 +210,17 @@ function HomeShell({ session }: { session: WalletSession }) {
       ) : (
         <>
           {nodeOffline && (
-            <Text accessibilityLiveRegion="polite" style={styles.offlineNotice}>
-              Wallet offline. This task stays open and reconnects by itself.
-            </Text>
+            <View style={styles.offlineBanner}>
+              <Text accessibilityLiveRegion="polite" style={styles.offlineNotice}>
+                Wallet offline. This task stays open.
+              </Text>
+              <ActionButton
+                label="Reconnect"
+                variant="outlined"
+                attention
+                onPress={() => void session.openWallet()}
+              />
+            </View>
           )}
           <DynamicFrame
             intent={intent}
@@ -311,6 +319,9 @@ const makeStyles = (theme: MetevoTheme) => ({
     color: theme.voiceStates.attention.ink,
   },
   statusBody: theme.typography.body,
+  offlineBanner: {
+    gap: layout.rowGap / 2,
+  },
   offlineNotice: {
     ...theme.typography.caption,
     color: theme.voiceStates.attention.ink,

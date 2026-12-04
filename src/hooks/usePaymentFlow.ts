@@ -20,6 +20,7 @@ import {
   type PaymentMessageContext,
 } from '../services/metevo/paymentMessages';
 import { playTacton } from '../services/metevo/tacton';
+import { safeWatchPayment } from '../utils/homePanel';
 import { announceForAccessibility, speakEnglish } from '../utils/speaker';
 import { useTransferWatcher } from './useTransferWatcher';
 import { useWalletSession } from './useWalletSession';
@@ -309,7 +310,7 @@ export function usePaymentFlow() {
     paymentHashRef.current = submitted.paymentHash;
     contextRef.current = { ...contextRef.current, canCheckStatus: true };
     enterStage('watching');
-    const result = await watcher.watchPayment(submitted.paymentHash);
+    const result = await safeWatchPayment(() => watcher.watchPayment(submitted.paymentHash!));
     if (result.status === 'settled') {
       void recordSettledPayment({
         direction: 'sent',
