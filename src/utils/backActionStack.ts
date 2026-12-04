@@ -35,3 +35,26 @@ export class BackActionStack {
     (newest?.action ?? fallback)();
   }
 }
+
+/** Payment stages where authorization or settlement is in flight and Back /
+ * cancel must not unmount the card. */
+export function canCancelPaymentStage(stage: string): boolean {
+  return stage !== 'authorizing' && stage !== 'submitting' && stage !== 'watching';
+}
+
+/** Pure inbox dismiss: when a requestId is given, marks only that id handled
+ * and clears pending only if it is still that same request. */
+export function dismissInboxRequest<T extends { requestId: string }>(
+  pending: T | null,
+  handled: Set<string>,
+  requestId?: string,
+): T | null {
+  if (requestId !== undefined) {
+    handled.add(requestId);
+    return pending?.requestId === requestId ? null : pending;
+  }
+  if (pending !== null) {
+    handled.add(pending.requestId);
+  }
+  return null;
+}

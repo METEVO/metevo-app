@@ -1,4 +1,9 @@
-import { BackActionStack, IGNORE_BACK } from '../../src/utils/backActionStack';
+import {
+  BackActionStack,
+  IGNORE_BACK,
+  canCancelPaymentStage,
+  dismissInboxRequest,
+} from '../../src/utils/backActionStack';
 
 describe('BackActionStack', () => {
   it('runs the fallback when no card registered an action', () => {
@@ -57,5 +62,31 @@ describe('BackActionStack', () => {
     stack.handle(fallback);
 
     expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it('refuses cancel during authorizing, submitting, and watching', () => {
+    expect(canCancelPaymentStage('authorizing')).toBe(false);
+    expect(canCancelPaymentStage('submitting')).toBe(false);
+    expect(canCancelPaymentStage('watching')).toBe(false);
+    expect(canCancelPaymentStage('review')).toBe(true);
+    expect(canCancelPaymentStage('requesting')).toBe(true);
+    expect(canCancelPaymentStage('unknown')).toBe(true);
+  });
+
+  it('dismiss(requestId) leaves a newer pending invoice request intact', () => {
+    const newer = {
+      requestId: 'req-new',
+      amountUsd: 5,
+    };
+    const handled = new Set<string>();
+
+    const afterStaleDismiss = dismissInboxRequest(newer, handled, 'req-old');
+    expect(afterStaleDismiss).toBe(newer);
+    expect(handled.has('req-old')).toBe(true);
+    expect(handled.has('req-new')).toBe(false);
+
+    const afterMatchingDismiss = dismissInboxRequest(newer, handled, 'req-new');
+    expect(afterMatchingDismiss).toBeNull();
+    expect(handled.has('req-new')).toBe(true);
   });
 });

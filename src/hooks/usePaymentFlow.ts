@@ -20,6 +20,7 @@ import {
   type PaymentMessageContext,
 } from '../services/metevo/paymentMessages';
 import { playTacton } from '../services/metevo/tacton';
+import { canCancelPaymentStage } from '../utils/backActionStack';
 import { announceForAccessibility, speakEnglish } from '../utils/speaker';
 import { useTransferWatcher } from './useTransferWatcher';
 import { useWalletSession } from './useWalletSession';
@@ -254,15 +255,18 @@ export function usePaymentFlow() {
     if (proposal === null || stageRef.current !== 'review') {
       return;
     }
+    // Claim the authorizing stage before the first await so Back / cancel
+    // cannot unmount the card during the dynamic import or device-lock check
+    // while confirm() still proceeds to submitPayment().
+    enterStage('authorizing');
+    setNote(null);
     const { authenticateToAccessSecrets, hasDeviceLock } = await import(
       '../services/metevo/secure-store'
     );
-    setNote(null);
     // A device without any screen lock cannot show the prompt: the tap on
     // "Confirm payment" is the user's confirmation there.
     const deviceLocked = await hasDeviceLock().catch(() => true);
     if (deviceLocked) {
-      enterStage('authorizing');
       try {
         // Design payment.confirm: the biometric prompt names this exact
         // payment; DEVICE_CREDENTIAL is the enrolled fallback.
@@ -346,9 +350,9 @@ export function usePaymentFlow() {
   }, [checkPayment, enterStage]);
 
   const cancel = useCallback(() => {
-    if (stageRef.current === 'watching' || stageRef.current === 'submitting') {
-      // A submitted payment is never silently discarded; the watcher keeps
-      // running and its outcome still reports through the watcher phase.
+    if (!canCancelPaymentStage(stageRef.current)) {
+      // An authorizing or submitted payment is never silently discarded;
+      // the authorization or watcher keeps running to its outcome.
       return;
     }
     requestRunRef.current += 1;

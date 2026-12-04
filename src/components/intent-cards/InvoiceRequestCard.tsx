@@ -79,12 +79,14 @@ export function InvoiceRequestCard({
   const [note, setNote] = useState<string | null>(null);
 
   useAttentionSignal(stage === 'error');
-  // Back on the review leaves the request unanswered: the payer's own wait
-  // times out, and the same request does not come back on this phone.
+  // Back on the review leaves only this request unanswered: the payer's own
+  // wait times out, and a newer pending request is never dismissed by mistake.
   const leaveUnanswered = useCallback(() => {
-    inbox.dismiss();
+    if (request !== null) {
+      inbox.dismiss(request.requestId);
+    }
     onClearIntent?.();
-  }, [inbox, onClearIntent]);
+  }, [inbox, onClearIntent, request]);
   useBackAction(
     stage === 'creating' ? IGNORE_BACK : stage === 'review' ? leaveUnanswered : null,
   );
