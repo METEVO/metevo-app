@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "postinstall": "patch-package",
-    "bundle:wallet": "npm run compile:worklet && bare-pack bare/wallet-worklet.js --linked --imports node_modules/bare-node-runtime/imports.json -o bare/wallet.rlnbundle",
+    "bundle:wallet": "npm run compile:worklet && bare-pack bare/wallet-worklet.js --host android-arm64 --host ios-arm64 --linked --imports bare/imports.json --out bare/wallet.bundle.js",
     "compile:worklet": "tsc -p tsconfig.worklet.json",
     "bundle:qvac": "node scripts/bundle-qvac-sdk.mjs"
   },
