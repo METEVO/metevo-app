@@ -17,7 +17,7 @@ import { InvoiceInboxProvider, useInvoiceInbox } from '../hooks/useInvoiceInbox'
 import { useIntents } from '../hooks/useIntents';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
 import { WalletSession, useWalletSession } from '../hooks/useWalletSession';
-import { USDM_PRECISION_DIGITS, formatSats, formatUsdmBalance } from '../utils/balanceFormat';
+import { formatSats, formatUsdmBalance, usdmBaseUnitsToUsd } from '../utils/balanceFormat';
 import { archiveRecording } from '../utils/recordingArchive';
 
 /**
@@ -100,10 +100,7 @@ function HomeShell({ session }: { session: WalletSession }) {
           return null;
         }
         return {
-          usdm:
-            session.wallet.balanceUsdmBaseUnits === null
-              ? null
-              : session.wallet.balanceUsdmBaseUnits / 10 ** USDM_PRECISION_DIGITS,
+          usdm: usdmBaseUnitsToUsd(session.wallet.balanceUsdmBaseUnits),
           sats: session.wallet.btcSpendableSat,
         };
       },
@@ -150,7 +147,14 @@ function HomeShell({ session }: { session: WalletSession }) {
         sats={formatSats(session.wallet?.btcSpendableSat ?? null)}
       />
 
-      {nodeOffline ? (
+      {intent !== null ? (
+        <DynamicFrame
+          intent={intent}
+          onClearIntent={() => simulateIntent(null)}
+          onSelectIntent={(next) => simulateIntent(next)}
+          payload={payload}
+        />
+      ) : nodeOffline ? (
         <TaskPanel variant="attention">
           <View style={styles.statusPanel}>
             <View style={styles.statusCopy}>
