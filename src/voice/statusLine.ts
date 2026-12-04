@@ -1,7 +1,10 @@
+export const MIN_ANSWER_DISPLAY_MS = 4_000;
+export const MAX_ANSWER_DISPLAY_MS = 12_000;
+
 /** How long an answer stays under the microphone: long enough to read it,
- * short enough that it never reads as the state of a later screen. */
+ * bounded so a long error never parks the line for half a minute. */
 export function answerDisplayMs(text: string): number {
-  return Math.max(4_000, text.length * 80);
+  return Math.min(MAX_ANSWER_DISPLAY_MS, Math.max(MIN_ANSWER_DISPLAY_MS, text.length * 80));
 }
 
 export interface VoiceStatusInput {
@@ -13,11 +16,10 @@ export interface VoiceStatusInput {
   reply: string | null;
   /** The failure of the last turn. */
   turnError: string | null;
-  /** Speech-to-text could not start: voice cannot be used at all. */
+  /** Speech-to-text could not start: voice cannot be used at all.
+   * (A missing language model is intentionally excluded: fixed phrases still
+   * work, so it never shows up as a standing error.) */
   sttError: string | null;
-  /** The language model could not start: the fixed phrases still work, so
-   * the line stays quiet instead of showing a standing warning. */
-  llmError: string | null;
 }
 
 export interface VoiceStatusLine {
@@ -37,4 +39,34 @@ export function voiceStatusLine(input: VoiceStatusInput): VoiceStatusLine {
   if (input.turnError !== null) return { message: input.turnError, isError: true };
   if (input.sttError !== null) return { message: input.sttError, isError: true };
   return { message: input.progress, isError: false };
+}
+
+/** Stateful timer window for the temporary answer under the microphone. */
+export function createAnswerVisibilityWindow(onChange: (visible: boolean) => void) {
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clear = () => {
+    if (hideTimer !== null) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+  };
+
+  return {
+    update(answer: string | null): void {
+      clear();
+      if (answer === null) {
+        onChange(false);
+        return;
+      }
+      onChange(true);
+      hideTimer = setTimeout(() => {
+        hideTimer = null;
+        onChange(false);
+      }, answerDisplayMs(answer));
+    },
+    dispose(): void {
+      clear();
+    },
+  };
 }

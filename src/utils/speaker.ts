@@ -30,21 +30,18 @@ export function speakEnglish(text: string): void {
       speech ??= await import('expo-speech');
       speech.stop();
       // Right after the app (re)starts the system voice is still binding and
-      // listing voices fails; speak() itself waits for the engine, so the
-      // reply goes out in plain US English instead of being dropped.
+      // listing voices can fail or return empty; speak() itself waits for the
+      // engine, so fall back to plain US English instead of dropping the reply.
       const voices = await speech.getAvailableVoicesAsync().catch(() => null);
       if (current !== generation) {
         return;
       }
-      if (voices === null) {
-        speech.speak(trimmed, { language: FALLBACK_LANGUAGE, onError: logSpeechError });
-        return;
-      }
-      const voice = voices.find((candidate) =>
+      const voice = voices?.find((candidate) =>
         candidate.language.toLowerCase().startsWith('en'),
       );
       if (voice === undefined) {
-        throw new Error('no English system voice is installed');
+        speech.speak(trimmed, { language: FALLBACK_LANGUAGE, onError: logSpeechError });
+        return;
       }
       speech.speak(trimmed, {
         language: voice.language,

@@ -5,7 +5,7 @@ import { transcribeAudio } from '../ai/whisper';
 import { parseWalletInstruction } from '../ai/qwen';
 import { cleanTranscript } from '../voice/stt';
 import { understandTranscript } from '../voice/intents';
-import { answerDisplayMs, voiceStatusLine } from '../voice/statusLine';
+import { createAnswerVisibilityWindow, voiceStatusLine } from '../voice/statusLine';
 import {
   OrchestratorPorts,
   VoiceOrchestrator,
@@ -155,15 +155,14 @@ export function useVoiceAssistant(
   // line, it reads as the state of whatever screen comes next.
   const answer = snapshot.reply ?? snapshot.error;
   const [answerVisible, setAnswerVisible] = useState(false);
+  const visibilityWindowRef = useRef<ReturnType<typeof createAnswerVisibilityWindow> | null>(null);
+  if (visibilityWindowRef.current === null) {
+    visibilityWindowRef.current = createAnswerVisibilityWindow(setAnswerVisible);
+  }
   useEffect(() => {
-    if (answer === null) {
-      setAnswerVisible(false);
-      return undefined;
-    }
-    setAnswerVisible(true);
-    const hideTimer = setTimeout(() => setAnswerVisible(false), answerDisplayMs(answer));
-    return () => clearTimeout(hideTimer);
+    visibilityWindowRef.current?.update(answer);
   }, [answer]);
+  useEffect(() => () => visibilityWindowRef.current?.dispose(), []);
 
   /** The voice line the home shell renders: replies, failures, and the
    * runtime's provisioning progress, whichever is most current. */
@@ -188,7 +187,6 @@ export function useVoiceAssistant(
     reply: answerVisible ? snapshot.reply : null,
     turnError: answerVisible ? snapshot.error : null,
     sttError: runtimeState.errors.stt,
-    llmError: runtimeState.errors.llm,
   });
   const message = statusLine.message;
   const messageIsError = statusLine.isError;
