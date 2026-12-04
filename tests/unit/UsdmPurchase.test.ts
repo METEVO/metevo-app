@@ -52,11 +52,17 @@ test('wrong decoded hash, amount or missing decoder result never pays', async ()
     await expect(s.complete()).resolves.toEqual({ status: 'invoice-mismatch' }); expect(s.ports.payInvoice).not.toHaveBeenCalled();
   }
 });
-test.each([null, 'b'.repeat(64)])('wrong returned hash %s stops before polling or claim', async (paymentHash) => {
-  const s = setup(); s.ports.payInvoice.mockResolvedValue({ paymentHash });
+test('wrong returned hash stops before polling or claim', async () => {
+  const s = setup(); s.ports.payInvoice.mockResolvedValue({ paymentHash: 'b'.repeat(64) });
   await expect(s.complete()).resolves.toEqual({ status: 'invoice-mismatch' });
   expect(s.ports.checkPayment).not.toHaveBeenCalled(); expect(s.ports.claim).not.toHaveBeenCalled();
   await s.complete(); expect(s.ports.payInvoice).toHaveBeenCalledTimes(1);
+});
+test('missing returned hash stays paying and polls checkPayment with quote hash', async () => {
+  const s = setup(); s.ports.payInvoice.mockResolvedValue({ paymentHash: null });
+  await expect(s.complete()).resolves.toEqual({ status: 'delivered', assetAmount: quote.assetAmount });
+  expect(s.ports.checkPayment).toHaveBeenCalledWith(hash);
+  expect(s.ports.claim).toHaveBeenCalledTimes(1);
 });
 test('a fresh ledger resumes a paid order without another payment or receive invoice', async () => {
   const s = setup(); s.ports.claim.mockRejectedValue(new Error('offline'));
@@ -94,6 +100,15 @@ test('transport submission failure is ambiguous and restart only queries', async
 test.each([401, 404, 409, 502])('claim HTTP %s never causes another payment', async (status) => {
   const s = setup(); s.ports.claim.mockRejectedValue(new MetevoLspError('/metevo/claim', status, 'test'));
   await expect(s.complete()).resolves.toMatchObject({ status: 'claim-pending' }); await s.complete(); expect(s.ports.payInvoice).toHaveBeenCalledTimes(1);
+});
+test.each([400, 410, 422])('permanent claim HTTP %s moves order to terminal needs-support without retrying forever', async (status) => {
+  const s = setup(); s.ports.claim.mockRejectedValue(new MetevoLspError('/metevo/claim', status, 'expired rgb invoice'));
+  await expect(s.complete()).resolves.toEqual({ status: 'needs-support' });
+  expect((await s.ledger.get(hash))?.stage).toBe('needs-support');
+  expect(s.ports.claim).toHaveBeenCalledTimes(1);
+  await expect(s.complete()).resolves.toEqual({ status: 'needs-support' });
+  expect(s.ports.payInvoice).toHaveBeenCalledTimes(1);
+  expect(s.ports.claim).toHaveBeenCalledTimes(1);
 });
 test('quotes reject missing asset, fractional USD, and inconsistent sats/rate/msats', async () => {
   const s = setup(); await expect(quoteUsdmPurchase(s.ports, 1, null)).rejects.toThrow(); await expect(quoteUsdmPurchase(s.ports, 1.5, quote.assetId)).rejects.toThrow();

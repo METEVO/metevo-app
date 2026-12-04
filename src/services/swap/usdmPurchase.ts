@@ -8,7 +8,17 @@ export interface UsdmPurchaseQuote {
   paymentHash: string; invoice: string; sats: number; usdAmount: number;
   assetId: string; assetAmount: number; satsPerUsd: number; expiresAt: number;
 }
-export type PurchaseStage = 'prepared' | 'paying' | 'paid' | 'claiming' | 'receiving' | 'delivered' | 'failed' | 'mismatch';
+export type PurchaseStage =
+  | 'prepared'
+  | 'paying'
+  | 'paid'
+  | 'claiming'
+  | 'receiving'
+  | 'delivered'
+  | 'failed'
+  | 'mismatch'
+  | 'abandoned'
+  | 'needs-support';
 export interface PurchaseOrder {
   quote: UsdmPurchaseQuote;
   rgbInvoice: string;
@@ -43,11 +53,14 @@ export const DEFAULT_PURCHASE_TIMING: UsdmPurchaseTiming = {
 export type ClaimPendingReason = 'unauthorized' | 'unknown-order' | 'not-delivered' | 'unreachable';
 export type UsdmPurchaseOutcome =
   | { status: 'delivered'; assetAmount: number }
-  | { status: 'quote-expired' | 'payment-failed' | 'payment-pending' | 'invoice-mismatch' | 'receiving' }
+  | { status: 'quote-expired' | 'payment-failed' | 'payment-pending' | 'invoice-mismatch' | 'receiving' | 'abandoned' | 'needs-support' }
   | { status: 'claim-pending'; reason: ClaimPendingReason };
 export class UsdmQuoteError extends Error { constructor(message: string) { super(message); this.name = 'UsdmQuoteError'; } }
 
-const rank: Record<PurchaseStage, number> = { prepared: 0, paying: 1, paid: 2, claiming: 3, receiving: 4, delivered: 5, failed: 5, mismatch: 5 };
+const rank: Record<PurchaseStage, number> = {
+  prepared: 0, paying: 1, paid: 2, claiming: 3, receiving: 4,
+  delivered: 5, failed: 5, mismatch: 5, abandoned: 5, 'needs-support': 5,
+};
 const hashPattern = /^[a-f0-9]{64}$/;
 export function validQuote(q: UsdmPurchaseQuote): boolean {
   return hashPattern.test(q.paymentHash) && /^ln[a-z0-9]+$/i.test(q.invoice) &&
@@ -127,6 +140,8 @@ export function completeUsdmPurchase(ports: UsdmPurchasePorts, ledger: UsdmPurch
     if (order?.stage === 'delivered') return { status: 'delivered', assetAmount: order.quote.assetAmount };
     if (order?.stage === 'failed') return { status: 'payment-failed' };
     if (order?.stage === 'mismatch') return { status: 'invoice-mismatch' };
+    if (order?.stage === 'abandoned') return { status: 'abandoned' };
+    if (order?.stage === 'needs-support') return { status: 'needs-support' };
     const advance = async (stage: PurchaseStage, submittedHash?: string) => {
       const next = { ...order!, stage, updatedAt: ports.now(), ...(submittedHash ? { submittedHash, executedSats: quote.sats, executedUsdAmount: quote.usdAmount } : {}) };
       await ledger.save(next);
@@ -155,10 +170,12 @@ export function completeUsdmPurchase(ports: UsdmPurchasePorts, ledger: UsdmPurch
         if (error instanceof PaymentValidationError) { await advance('failed'); return { status: 'payment-failed' }; }
         return { status: 'payment-pending' };
       }
-      if (sent.paymentHash?.toLowerCase() !== quote.paymentHash) {
+      if (sent.paymentHash !== null && sent.paymentHash.toLowerCase() !== quote.paymentHash) {
         await advance('mismatch'); return { status: 'invoice-mismatch' };
       }
-      await advance('paying', quote.paymentHash);
+      if (sent.paymentHash !== null) {
+        await advance('paying', quote.paymentHash);
+      }
     }
     if (order!.stage === 'paying') {
       const deadline = ports.now() + timing.settleTimeoutMs;
@@ -186,7 +203,10 @@ export function completeUsdmPurchase(ports: UsdmPurchasePorts, ledger: UsdmPurch
           const status = error instanceof MetevoLspError ? error.status : 0;
           if (status === 401) return { status: 'claim-pending', reason: 'unauthorized' };
           if (status === 404) return { status: 'claim-pending', reason: 'unknown-order' };
-          if (status !== 0 && status !== 409 && status !== 502 && status !== 503 && status !== 504) return { status: 'claim-pending', reason: 'not-delivered' };
+          if (status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429) {
+            await advance('needs-support');
+            return { status: 'needs-support' };
+          }
           reason = status === 409 ? 'not-delivered' : 'unreachable';
         }
         if (attempt + 1 < timing.claimAttempts) await ports.sleep(timing.claimRetryMs);
@@ -201,4 +221,19 @@ export function completeUsdmPurchase(ports: UsdmPurchasePorts, ledger: UsdmPurch
     await advance('delivered');
     return { status: 'delivered', assetAmount: quote.assetAmount };
   });
+}
+
+/** Moves an unconfirmed paying order to terminal abandoned while keeping its
+ * payment hash on record so it can never be paid again. */
+export async function abandonPendingPurchase(
+  ledger: UsdmPurchaseLedger,
+  paymentHash: string,
+  now: number,
+): Promise<boolean> {
+  const order = await ledger.get(paymentHash.toLowerCase());
+  if (!order || order.stage !== 'paying') {
+    return false;
+  }
+  await ledger.save({ ...order, stage: 'abandoned', updatedAt: now });
+  return true;
 }

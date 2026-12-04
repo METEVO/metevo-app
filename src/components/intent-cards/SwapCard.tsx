@@ -40,7 +40,10 @@ export function SwapCard({ payload, onClearIntent }: IntentCardProps) {
       {busy && <Text accessibilityLiveRegion="polite" style={styles.body}>
         {state.stage === 'quoting' ? 'Getting your quote…' : state.stage === 'authorizing' ? 'Waiting for confirmation…' : 'Checking payment and USDm delivery…'}
       </Text>}
-      {state.stage === 'pending' && <ActionButton label="Check saved purchase" variant="primary" onPress={() => void flow.resume()} />}
+      {state.stage === 'pending' && <View style={styles.actions}>
+        <ActionButton label="Check saved purchase" variant="primary" onPress={() => void flow.resume()} grow />
+        {state.canAbandon && <ActionButton label="Abandon order" variant="outlined" onPress={() => void flow.abandon()} grow />}
+      </View>}
       {state.stage === 'failed' && <ActionButton label="Back to amount" variant="outlined" onPress={() => flow.edit()} />}
       <ActionButton label={state.stage === 'completed' ? 'Done' : 'Close'} variant="outlined" onPress={() => onClearIntent?.()} />
     </ScrollView>

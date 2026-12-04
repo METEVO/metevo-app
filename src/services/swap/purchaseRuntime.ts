@@ -24,7 +24,11 @@ export function purchaseRuntime(session: () => WalletSession, nodePubkey: string
       try { return await wallet().submitPayment({ invoice }); }
       catch (error) {
         // These node errors explicitly reject submission; transport errors stay ambiguous.
-        if (error instanceof RlnApiError && ['InsufficientFunds', 'InsufficientBalance', 'InvalidInvoice', 'NotUnlocked'].includes(error.errorName)) throw new PaymentValidationError('the node rejected the payment before submission');
+        const REJECTION_NAMES = ['InsufficientFunds', 'InsufficientBalance', 'InvalidInvoice', 'NotUnlocked'];
+        const errorName = error instanceof RlnApiError ? error.errorName : error instanceof Error ? error.name : '';
+        if (REJECTION_NAMES.includes(errorName)) {
+          throw new PaymentValidationError('the node rejected the payment before submission');
+        }
         throw error;
       }
     },

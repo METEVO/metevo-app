@@ -27,6 +27,23 @@ test('quote expiry after authorization never pays', async () => { const s = setu
 test('a pending purchase is restored and resumed without another payment', async () => {
   const s = setup(); s.purchase.verifyDelivery = async () => false;
   await s.flow.review(); await s.flow.confirm(); expect(s.flow.getState().stage).toBe('pending');
+  expect(s.flow.getState().canAbandon).toBe(false);
   const reopened = new SwapFlow(s.ports, { draft: '2' }); await reopened.restore(); expect(reopened.getState().stage).toBe('pending');
   s.purchase.verifyDelivery = async () => true; await reopened.resume(); expect(reopened.getState().stage).toBe('completed'); expect(s.purchase.payInvoice).toHaveBeenCalledTimes(1);
+});
+
+test('a stuck paying order can be abandoned while retaining its hash so new purchases unlock', async () => {
+  const s = setup();
+  (s.purchase.payInvoice as jest.Mock).mockRejectedValueOnce(new Error('transport lost'));
+  await s.flow.review();
+  await s.flow.confirm();
+  expect(s.flow.getState()).toMatchObject({ stage: 'pending', canAbandon: true });
+
+  await s.flow.abandon();
+  expect(s.flow.getState()).toMatchObject({ stage: 'failed', canAbandon: false });
+  expect((await s.ledger.get(hash))?.stage).toBe('abandoned');
+
+  // Editing is unlocked and the abandoned hash stays recorded so it cannot be repaid.
+  s.flow.edit();
+  expect(s.flow.getState().stage).toBe('entry');
 });

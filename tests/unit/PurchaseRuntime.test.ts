@@ -96,3 +96,12 @@ test.each([
   await expect(runtime.ports.payInvoice(quote.invoice)).rejects.toThrow('not connected');
   expect(submitPayment).not.toHaveBeenCalled();
 });
+
+test('bare/phone InsufficientFunds rejection maps to PaymentValidationError so the order is not stuck paying', async () => {
+  const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
+  const { runtime, submitPayment } = setup();
+  const rejection = new Error('insufficient balance');
+  rejection.name = 'InsufficientFunds';
+  submitPayment.mockRejectedValueOnce(rejection);
+  await expect(runtime.ports.payInvoice(quote.invoice)).rejects.toBeInstanceOf(PaymentValidationError);
+});
