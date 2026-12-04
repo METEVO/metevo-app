@@ -139,9 +139,14 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
     pending.delete(Number(frame.id));
     if (frame.ok === true) {
       pendingRequest.resolve(frame.result);
+    } else if (frame.errorName === 'PaymentValidationError') {
+      pendingRequest.reject(new PaymentValidationError(String(frame.error ?? 'worklet error')));
     } else {
-      const ErrorType = frame.errorName === 'PaymentValidationError' ? PaymentValidationError : Error;
-      pendingRequest.reject(new ErrorType(String(frame.error ?? 'worklet error')));
+      const error = new Error(String(frame.error ?? 'worklet error'));
+      if (typeof frame.errorName === 'string' && frame.errorName.length > 0) {
+        error.name = frame.errorName;
+      }
+      pendingRequest.reject(error);
     }
   }
 

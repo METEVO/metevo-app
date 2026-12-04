@@ -149,9 +149,10 @@ async function decodeInvoice({ invoice }) {
 
 async function createRgbReceiveInvoice({ assetId, amountBaseUnits }) {
   assertRgbReceiveRequest(assetId, amountBaseUnits)
-  if (usdmAssetId !== null && usdmAssetId !== assetId) throw new Error('unexpected receive asset')
+  if (usdmAssetId === null) throw new PaymentValidationError('the USDm asset is not known to this wallet')
+  if (usdmAssetId !== assetId) throw new PaymentValidationError('unexpected receive asset')
   const result = await createUsdmReceiveInvoice(requireOpenWallet().account, { assetId, amountBaseUnits })
-  if (!result.recipientId) throw new Error('RGB receive invoice has no recipient id')
+  if (!result.recipientId) throw new PaymentValidationError('RGB receive invoice has no recipient id')
   return { invoice: result.invoice, recipientId: result.recipientId }
 }
 
@@ -204,6 +205,28 @@ const handlers = {
 
 let receiveBuffer = ''
 
+const PRE_SUBMIT_ERROR_NAMES = new Set([
+  'InsufficientFunds',
+  'InsufficientBalance',
+  'InvalidInvoice',
+  'NotUnlocked',
+])
+
+function classifyWorkletErrorName(cause) {
+  if (cause instanceof PaymentValidationError) {
+    return 'PaymentValidationError'
+  }
+  const explicit = cause && typeof cause === 'object' ? (cause.errorName || cause.name) : null
+  if (typeof explicit === 'string' && PRE_SUBMIT_ERROR_NAMES.has(explicit)) {
+    return explicit
+  }
+  const message = cause instanceof Error ? cause.message : String(cause)
+  if (/insufficient\s*(funds|balance)/i.test(message)) {
+    return 'InsufficientFunds'
+  }
+  return 'Error'
+}
+
 async function dispatchFrame(line) {
   let request
   try {
@@ -220,7 +243,7 @@ async function dispatchFrame(line) {
     IPC.write(JSON.stringify({ id: request.id, ok: true, result }) + '\n')
   } catch (cause) {
     const error = cause instanceof Error ? cause.message : String(cause)
-    IPC.write(JSON.stringify({ id: request.id, ok: false, error, errorName: cause instanceof PaymentValidationError ? 'PaymentValidationError' : 'Error' }) + '\n')
+    IPC.write(JSON.stringify({ id: request.id, ok: false, error, errorName: classifyWorkletErrorName(cause) }) + '\n')
   }
 }
 

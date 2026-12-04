@@ -152,9 +152,16 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
     async createRgbReceiveInvoice(assetId, amountBaseUnits) {
       assertRgbReceiveRequest(assetId, amountBaseUnits);
       if (wallet === null) throw new PaymentValidationError('the wallet is not open');
-      if (usdmAssetId !== null && assetId !== usdmAssetId) throw new Error('unexpected receive asset');
+      if (usdmAssetId === null) {
+        throw new PaymentValidationError('the USDm asset is not known to this wallet');
+      }
+      if (assetId !== usdmAssetId) {
+        throw new PaymentValidationError('unexpected receive asset');
+      }
       const result = await loadWdkService().createUsdmReceiveInvoice(wallet.account, { assetId, amountBaseUnits });
-      if (!result.recipientId) throw new Error('RGB receive invoice has no recipient id');
+      if (!result.recipientId) {
+        throw new PaymentValidationError('RGB receive invoice has no recipient id');
+      }
       return { invoice: result.invoice, recipientId: result.recipientId };
     },
     async checkPayment(paymentHash) {

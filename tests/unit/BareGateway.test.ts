@@ -227,3 +227,34 @@ describe('bare gateway ipc bridge', () => {
    emitFromWorklet(worklet, { id: request.id, ok: true, result: { invoice: 'rgb:invoice', recipientId: 'utxob:recipient' } });
    await expect(receiving).resolves.toEqual({ invoice: 'rgb:invoice', recipientId: 'utxob:recipient' });
  });
+
+ test('preserves PaymentValidationError and node rejection errorName across IPC', async () => {
+   const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
+   const gateway = createBareWalletSessionGateway();
+
+   const invalid = gateway.createRgbReceiveInvoice('rgb:wrong', 100000000);
+   await flushMicrotasks();
+   const worklet = lastWorklet();
+   const invalidReq = JSON.parse(worklet.written[worklet.written.length - 1]);
+   emitFromWorklet(worklet, {
+     id: invalidReq.id,
+     ok: false,
+     error: 'unexpected receive asset',
+     errorName: 'PaymentValidationError',
+   });
+   await expect(invalid).rejects.toBeInstanceOf(PaymentValidationError);
+
+   const insufficient = gateway.submitPayment({ invoice: 'lnbcrt1test' });
+   await flushMicrotasks();
+   const insufficientReq = JSON.parse(worklet.written[worklet.written.length - 1]);
+   emitFromWorklet(worklet, {
+     id: insufficientReq.id,
+     ok: false,
+     error: 'insufficient funds',
+     errorName: 'InsufficientFunds',
+   });
+   await expect(insufficient).rejects.toMatchObject({
+     name: 'InsufficientFunds',
+     message: 'insufficient funds',
+   });
+ });

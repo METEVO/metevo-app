@@ -216,9 +216,16 @@ export function createRemoteRlnWalletSessionGateway(
 
     async createRgbReceiveInvoice(assetId, amountBaseUnits) {
       assertRgbReceiveRequest(assetId, amountBaseUnits);
-      if (usdmAssetId !== null && assetId !== usdmAssetId) throw new Error('unexpected receive asset');
+      if (usdmAssetId === null) {
+        throw new PaymentValidationError('the USDm asset is not known to this node');
+      }
+      if (assetId !== usdmAssetId) {
+        throw new PaymentValidationError('unexpected receive asset');
+      }
       const proxy = await dependencies.loadRgbProxyEndpoint?.();
-      if (!proxy) throw new WalletConfigError('RGB proxy endpoint is not provisioned');
+      if (!proxy) {
+        throw new PaymentValidationError('RGB proxy endpoint is not provisioned');
+      }
       return openClient().createRgbReceiveInvoice(assetId, amountBaseUnits, proxy);
     },
     async hasUsableChannelWith(peerPubkey) {
