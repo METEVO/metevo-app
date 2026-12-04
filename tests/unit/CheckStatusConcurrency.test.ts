@@ -37,8 +37,15 @@ test('two Check status taps query once and journal once', async () => {
   mockCheck.mockImplementationOnce(() => new Promise((resolve) => { settle = resolve; }));
   let first!: Promise<void>;
   await act(async () => { first = flow.checkStatus(); await flow.checkStatus(); });
+  expect(flow.stage).toBe('unknown');
+  expect(flow.checkingStatus).toBe(true);
   expect(mockCheck).toHaveBeenCalledTimes(1);
   await act(async () => { settle('settled'); await first; });
+  expect(flow.stage).toBe('settled');
+  expect(flow.checkingStatus).toBe(false);
   expect(mockJournal).toHaveBeenCalledTimes(1);
+  expect(mockJournal).toHaveBeenCalledWith(
+    expect.objectContaining({ paymentKey: 'mock:wallet:sent:abcd' }),
+  );
   await act(async () => { tree.unmount(); });
 });

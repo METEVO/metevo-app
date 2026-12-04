@@ -112,6 +112,7 @@ export function usePaymentFlow() {
    * only, it never sends a new one. */
   const paymentHashRef = useRef<string | null>(null);
   const checkingRef = useRef(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const paymentWalletRef = useRef('');
   /** Bumped by cancel: a request loop from an abandoned attempt stops and
    * never reopens an old proposal. */
@@ -343,7 +344,7 @@ export function usePaymentFlow() {
       return;
     }
     checkingRef.current = true;
-    enterStage('watching');
+    setCheckingStatus(true);
     setNote(null);
     try {
       const status = await checkPayment(hash);
@@ -353,20 +354,28 @@ export function usePaymentFlow() {
         } else {
           console.warn('[metevo][journal] missing-proposal');
         }
-        enterStage('settled');
+        if (mountedRef.current && stageRef.current === 'unknown') {
+          enterStage('settled');
+        }
         return;
       }
       if (status === 'failed') {
-        enterStage('failed');
+        if (mountedRef.current && stageRef.current === 'unknown') {
+          enterStage('failed');
+        }
         return;
       }
     } catch {
       // The node is unreachable: the outcome is still unknown.
     } finally {
       checkingRef.current = false;
+      if (mountedRef.current) {
+        setCheckingStatus(false);
+      }
     }
-    enterStage('unknown');
-    setNote('Still not confirmed. Do not pay again. Check again in a minute.');
+    if (mountedRef.current && stageRef.current === 'unknown') {
+      setNote('Still not confirmed. Do not pay again. Check again in a minute.');
+    }
   }, [checkPayment, enterStage, proposal]);
 
   const cancel = useCallback(() => {
@@ -392,8 +401,9 @@ export function usePaymentFlow() {
       confirm,
       cancel,
       checkStatus,
+      checkingStatus,
       canCheckStatus: stage === 'unknown' && paymentHashRef.current !== null,
     }),
-    [stage, proposal, note, balanceWarning, watcher, start, confirm, cancel, checkStatus],
+    [stage, proposal, note, balanceWarning, watcher, start, confirm, cancel, checkStatus, checkingStatus],
   );
 }

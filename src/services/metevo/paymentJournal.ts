@@ -141,13 +141,30 @@ export function recordSettledPayment(
     try {
       const path = journalPath();
       const info = await FileSystem.getInfoAsync(path);
-      const raw = info.exists ? await FileSystem.readAsStringAsync(path) : '[]';
-      // A failed read/parse must not overwrite durable deduplication keys.
-      const stored = JSON.parse(raw);
-      const current = parseJournal(raw);
-      const keys: string[] = Array.isArray(stored) ? [] : stored.paymentKeys;
-      if (!Array.isArray(keys) || keys.some((key) => typeof key !== 'string')) {
-        throw new Error('invalid journal keys');
+      // A failed read must never overwrite durable deduplication keys.
+      const raw = info.exists ? await FileSystem.readAsStringAsync(path) : null;
+      let current: JournalEntry[] = [];
+      let keys: string[] = [];
+      if (raw !== null) {
+        try {
+          const stored = JSON.parse(raw);
+          if (stored === null || typeof stored !== 'object') {
+            throw new Error('invalid journal payload');
+          }
+          current = parseJournal(raw);
+          const parsedKeys: unknown = Array.isArray(stored) ? [] : stored.paymentKeys;
+          if (!Array.isArray(parsedKeys) || parsedKeys.some((key) => typeof key !== 'string')) {
+            throw new Error('invalid journal keys');
+          }
+          keys = parsedKeys;
+        } catch {
+          // A corrupt journal file would otherwise drop every subsequent settle
+          // forever. Rotate it aside and start fresh with a fixed log label.
+          await FileSystem.moveAsync({ from: path, to: `${path}.corrupt` });
+          console.warn('[metevo][journal] corrupt-file-rotated');
+          current = [];
+          keys = [];
+        }
       }
       if (entry.paymentKey !== undefined &&
           (keys.includes(entry.paymentKey) || current.some((item) => item.paymentKey === entry.paymentKey))) return;

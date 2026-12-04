@@ -166,3 +166,23 @@ describe('journal messages', () => {
    await recordSettledPayment({ direction: 'sent', amountUsdm: 1, counterparty: null, channel: 'remote', demo: false, paymentKey: 'wallet:sent:new' });
    expect(await listPayments()).toHaveLength(2);
  });
+
+ test('corrupt journal or malformed keys rotate to .corrupt and allow subsequent settles', async () => {
+   mockFiles = { '/docs/payment-journal.json': '{corrupt' };
+   await recordSettledPayment({ direction: 'sent', amountUsdm: 3, counterparty: 'Bob', channel: 'remote', demo: false, paymentKey: 'wallet:sent:recovered' });
+   expect(mockFiles['/docs/payment-journal.json.corrupt']).toBe('{corrupt');
+   await expect(listPayments()).resolves.toMatchObject([{ amountUsdm: 3, paymentKey: 'wallet:sent:recovered' }]);
+
+   mockFiles['/docs/payment-journal.json'] = JSON.stringify({ version: 2, entries: [], paymentKeys: [123] });
+   await recordSettledPayment({ direction: 'sent', amountUsdm: 4, counterparty: 'Bob', channel: 'remote', demo: false, paymentKey: 'wallet:sent:recovered2' });
+   await expect(listPayments()).resolves.toMatchObject([{ amountUsdm: 4, paymentKey: 'wallet:sent:recovered2' }]);
+ });
+
+ test('filesystem read error does not overwrite durable journal', async () => {
+   const fs = await import('expo-file-system/legacy');
+   const original = JSON.stringify({ version: 2, entries: [entry()], paymentKeys: ['wallet:sent:keep'] });
+   mockFiles = { '/docs/payment-journal.json': original };
+   jest.mocked(fs.readAsStringAsync).mockRejectedValueOnce(new Error('EIO'));
+   await recordSettledPayment({ direction: 'sent', amountUsdm: 9, counterparty: null, channel: 'remote', demo: false, paymentKey: 'wallet:sent:after-io' });
+   expect(mockFiles['/docs/payment-journal.json']).toBe(original);
+ });

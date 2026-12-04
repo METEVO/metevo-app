@@ -189,6 +189,7 @@ function RelaySendPaymentCard({
     confirm,
     cancel,
     checkStatus,
+    checkingStatus,
     canCheckStatus,
   } = usePaymentFlow();
   useAttentionSignal(stage === 'failed' || stage === 'unknown' || stage === 'error');
@@ -271,8 +272,9 @@ function RelaySendPaymentCard({
           <ActionButton label="Done" variant="outlined" onPress={finish} grow />
           {canCheckStatus && (
             <ActionButton
-              label="Check status"
+              label={checkingStatus ? 'Checking…' : 'Check status'}
               variant="primary"
+              disabled={checkingStatus}
               onPress={() => void checkStatus()}
               grow
             />
