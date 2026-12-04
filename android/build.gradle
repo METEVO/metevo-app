@@ -23,7 +23,11 @@ allprojects {
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
 
-// METEVO: the @utexo RLN staging hook was removed. The wallet runs in
-// remote mode (plain HTTP to the regtest node), so the on-device RLN Bare
-// addon is not packaged; bare-kit's own link step stages the QVAC addons
-// the voice worklet needs (see qvac/addons.manifest.json).
+// METEVO: stage @utexo/rgb-lightning-node-bare native payloads (arm64/arm/x64)
+// alongside the QVAC addons managed by react-native-bare-kit.
+def utexoBarePkgDir = file("../node_modules/@utexo/rgb-lightning-node-bare")
+def utexoBareStaging = new File(utexoBarePkgDir, "android/staging.gradle")
+if (utexoBareStaging.exists()) {
+  ext.utexoBarePackageDir = utexoBarePkgDir
+  apply from: utexoBareStaging
+}

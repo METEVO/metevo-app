@@ -1,4 +1,4 @@
-import { Image } from 'react-native';
+import { AppState } from 'react-native';
 
 import { PaymentValidationError } from './paymentGuard';
 import { ENV } from '../../config/env';
@@ -9,6 +9,7 @@ import {
 import {
   authenticateToAccessSecrets,
   createWalletEntry,
+  deviceSupportsBiometrics,
   listWallets,
   readWalletMnemonicById,
   walletExistsOnDevice,
@@ -21,11 +22,6 @@ import type {
   WalletSessionSnapshot,
   WalletSetupStep,
 } from './wallet-gateway';
-import { rewriteLinkedAddons } from './bundleAddonRewrite';
-
-// Metro serves this file as an asset (see metro.config.js); the worklet
-// evaluates its contents inside the Bare runtime.
-import walletBundleAsset from '../../../bare/wallet.rlnbundle';
 
 // bare-module types the worklet source by the URL extension of its name:
 // only a ".bundle" suffix is recognized as a bare bundle and mounted as
@@ -46,11 +42,20 @@ type PendingRequest = {
   reject: (cause: Error) => void;
 };
 
+function createWorkletError(message: string, errorCode?: unknown): Error {
+  const err = new Error(message);
+  if (typeof errorCode === 'string' && errorCode.length > 0) {
+    err.name = errorCode;
+  }
+  return err;
+}
+
 /**
- * The device gateway: runs the real wallet inside a Bare worklet and talks
- * to it over IPC with the same WalletSessionGateway contract the UI already
- * knows. The app side owns SecureStore, biometrics and the provisioned
- * device config; the seed crosses the in-process IPC bridge once per open.
+ * The device gateway: runs the real native rgb-lightning-node inside a Bare
+ * worklet and talks to it over IPC with the same WalletSessionGateway contract
+ * the UI already knows. The app side owns SecureStore, biometrics and the
+ * provisioned device config; the seed crosses the in-process IPC bridge once
+ * per open.
  */
 export function createBareWalletSessionGateway(): WalletSessionGateway {
   let worklet: WorkletInstance | null = null;
@@ -58,32 +63,19 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
   let nextRequestId = 1;
   let progressListener: WalletProgressListener | null = null;
   let receiveBuffer = '';
+  let openInFlight: Promise<void> | null = null;
+  let appStateSub: { remove?: () => void } | null = null;
 
   async function ensureWorkletStarted(): Promise<WorkletInstance> {
     if (worklet !== null) {
       return worklet;
     }
-    // The bundle resolves to a packaged file URI in release builds and to
-    // the Metro dev-server URL in development; fetch reads both.
-    const source = Image.resolveAssetSource(walletBundleAsset);
-    console.log('[metevo] worklet: fetching bundle from', source.uri);
-    const response = await fetch(source.uri);
-    const bundleContent = await response.text();
-    console.log('[metevo] worklet: bundle fetched,', bundleContent.length, 'chars');
-
-    // The kit runtime resolves linked: addons only against its own
-    // compiled-in registry; the wallet's addons are staged as .so files in
-    // the APK's native library directory. Rewrite the references to
-    // file: URLs before the worklet evaluates the bundle.
-    const device = await loadDeviceWalletConfig();
-    const { source: rewrittenBundle, rewritten: addonCount } =
-      rewriteLinkedAddons(bundleContent, device.nativeLibraryDir);
-    console.log(
-      '[metevo] worklet: rewrote',
-      addonCount,
-      'addons to',
-      device.nativeLibraryDir,
-    );
+    // Load the pre-packed JS module directly (same pattern as QVAC's
+    // worker.mobile.bundle.js). Unlike fetch(Image.resolveAssetSource(...)),
+    // require() works identically in debug and Android release APKs, and
+    // preserves `linked:libXXX.so` addon specifiers for bare-module@7.0.3.
+    const bundleContent = require('../../../bare/wallet.bundle.js') as string;
+    console.log('[metevo] worklet: bundle loaded,', bundleContent.length, 'chars');
 
     // Lazy require: bare-kit's JS calls TurboModuleRegistry.getEnforcing at
     // import time, which must never happen in runtimes without the native
@@ -102,9 +94,23 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
         newlineIndex = receiveBuffer.indexOf('\n');
       }
     });
-    started.start(WORKLET_ENTRY_NAME, rewrittenBundle);
+    started.start(WORKLET_ENTRY_NAME, bundleContent);
     console.log('[metevo] worklet: start() accepted');
     worklet = started;
+
+    // Trigger an encrypted VSS checkpoint whenever Android backgrounds the app.
+    if (
+      appStateSub === null &&
+      typeof AppState !== 'undefined' &&
+      typeof AppState.addEventListener === 'function'
+    ) {
+      appStateSub = AppState.addEventListener('change', (nextState) => {
+        if ((nextState === 'background' || nextState === 'inactive') && worklet !== null) {
+          void request('vssBackup', { reason: `app-${nextState}` }).catch(() => undefined);
+        }
+      });
+    }
+
     return started;
   }
 
@@ -127,8 +133,8 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       // of waiting on a worklet that is about to die.
       const inFlight = [...pending.values()];
       pending.clear();
-      for (const request of inFlight) {
-        request.reject(new Error(`wallet node error: ${event.message}`));
+      for (const req of inFlight) {
+        req.reject(new Error(`wallet node error: ${event.message}`));
       }
       return;
     }
@@ -143,8 +149,9 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       pendingRequest.reject(new PaymentValidationError(String(frame.error ?? 'worklet error')));
     } else {
       const error = new Error(String(frame.error ?? 'worklet error'));
-      if (typeof frame.errorName === 'string' && frame.errorName.length > 0) {
-        error.name = frame.errorName;
+      const errorName = frame.errorName ?? frame.errorCode;
+      if (typeof errorName === 'string' && errorName.length > 0) {
+        error.name = errorName;
       }
       pendingRequest.reject(error);
     }
@@ -184,40 +191,72 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       );
     },
     async openWallet(walletId: string, onProgress) {
-      progressListener = onProgress;
-      try {
-        await authenticateToAccessSecrets('Open your METEVO wallet');
-        console.log('[metevo] openWallet: biometric ok');
-        const mnemonic = await readWalletMnemonicById(walletId);
-        if (mnemonic === null) {
-          throw new Error('no wallet seed is stored on this device');
-        }
-        console.log(
-          '[metevo] openWallet: seed loaded,',
-          mnemonic.trim().split(/\s+/).length,
-          'words',
-        );
-        const device = await loadDeviceWalletConfig();
-        console.log(
-          '[metevo] openWallet: device config loaded, peer',
-          device.lspPeerUri ?? '(none)',
-        );
-        await request('openWallet', {
-          mnemonic,
-          walletConfig: walletConfigFromDevice(device),
-          lspPeerUri: device.lspPeerUri ?? null,
-          channelTimeoutMs: ENV.EXPO_PUBLIC_CHANNEL_PROVISION_TIMEOUT_MS,
-        });
-        console.log('[metevo] openWallet: worklet reported success');
-      } catch (cause) {
-        console.log(
-          '[metevo] openWallet failed:',
-          cause instanceof Error ? cause.message : String(cause),
-        );
-        throw cause;
-      } finally {
-        progressListener = null;
+      if (openInFlight !== null) {
+        return openInFlight;
       }
+      openInFlight = (async () => {
+        progressListener = onProgress;
+        try {
+          const device = await loadDeviceWalletConfig();
+          const skipRegtestAuth =
+            ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
+            !ENV.EXPO_PUBLIC_WALLET_AUTH &&
+            Boolean(device.regtestMnemonic);
+          if (!skipRegtestAuth && (ENV.EXPO_PUBLIC_WALLET_AUTH || (await deviceSupportsBiometrics()))) {
+            await authenticateToAccessSecrets('Open your METEVO wallet');
+            console.log('[metevo] openWallet: biometric ok');
+          } else {
+            console.log('[metevo] openWallet: biometrics skipped (regtest/optional auth)');
+          }
+          const mnemonic = await readWalletMnemonicById(walletId);
+          if (mnemonic === null) {
+            throw new Error('no wallet seed is stored on this device');
+          }
+          console.log(
+            '[metevo] openWallet: seed loaded,',
+            mnemonic.trim().split(/\s+/).length,
+            'words',
+          );
+          const effectiveMnemonic =
+            ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' && device.regtestMnemonic
+              ? device.regtestMnemonic
+              : mnemonic;
+          console.log(
+            '[metevo] openWallet: device config loaded, peer',
+            device.lspPeerUri ?? '(none)',
+            'vss',
+            device.vssUrl ?? '(disabled)',
+          );
+          if (
+            ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
+            device.regtestClearFenceOnce === true &&
+            device.vssUrl
+          ) {
+            await request('vssClearFence', {
+              mnemonic: effectiveMnemonic,
+              walletConfig: walletConfigFromDevice(device),
+            });
+          }
+          await request('openWallet', {
+            mnemonic: effectiveMnemonic,
+            walletConfig: walletConfigFromDevice(device),
+            lspPeerUri: device.lspPeerUri ?? null,
+            channelTimeoutMs: ENV.EXPO_PUBLIC_CHANNEL_PROVISION_TIMEOUT_MS,
+          });
+          console.log('[metevo] openWallet: worklet reported success');
+        } catch (cause) {
+          console.log(
+            '[metevo] openWallet failed:',
+            cause instanceof Error ? cause.name : 'Error',
+            cause instanceof Error ? cause.message : String(cause),
+          );
+          throw cause;
+        } finally {
+          progressListener = null;
+          openInFlight = null;
+        }
+      })();
+      return openInFlight;
     },
     async readStatus(): Promise<WalletSessionSnapshot> {
       return (await request('readStatus')) as WalletSessionSnapshot;
@@ -252,6 +291,10 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       await request('connectPeer', { peerUri });
     },
     async shutdown() {
+      if (appStateSub !== null) {
+        appStateSub.remove?.();
+        appStateSub = null;
+      }
       if (worklet !== null) {
         await request('shutdown');
         worklet = null;

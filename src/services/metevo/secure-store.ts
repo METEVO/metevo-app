@@ -1,6 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 
+import { ENV } from '../../config/env';
+
 /**
  * Device secure store for METEVO wallet secrets.
  *
@@ -130,12 +132,17 @@ export async function createWalletEntry(
   name: string,
   generateMnemonic: () => Promise<string> | string,
 ): Promise<StoredWalletMeta> {
-  if (!(await deviceSupportsBiometrics())) {
-    throw new SecureWalletStoreError(
-      'no biometric hardware or no credentials enrolled; enroll a fingerprint/face or device PIN first',
-    );
+  const skipRegtestAuth =
+    ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' && !ENV.EXPO_PUBLIC_WALLET_AUTH;
+  if (!skipRegtestAuth) {
+    if (await deviceSupportsBiometrics()) {
+      await authenticateToAccessSecrets('Set up your METEVO wallet');
+    } else if (ENV.EXPO_PUBLIC_WALLET_AUTH) {
+      throw new SecureWalletStoreError(
+        'no biometric hardware or no credentials enrolled; enroll a fingerprint/face or device PIN first',
+      );
+    }
   }
-  await authenticateToAccessSecrets('Set up your METEVO wallet');
   const mnemonic = await generateMnemonic();
 
   const id = `w-${Date.now()}`;

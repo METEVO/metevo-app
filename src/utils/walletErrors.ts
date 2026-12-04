@@ -15,6 +15,12 @@ export function describeWalletError(cause: unknown): string {
       return 'Nothing was submitted: the proposal is not payable.';
     case 'WalletConfigError':
       return 'The wallet configuration has not been provisioned on this device.';
+    case 'WalletStateCorruptedError':
+      return 'Saved wallet state could not be read. For your safety, the app did not connect to the bank.';
+    case 'WalletVssFenceError':
+      return 'Another phone is already active on this wallet account. Close it there before opening here.';
+    case 'WalletVssUnreachableError':
+      return 'Could not reach the backup server to verify your wallet state. For your safety, the app did not connect to the bank.';
     case 'MetevoLspError':
       return 'The METEVO LSP could not be reached. Try again.';
     case 'RlnUnreachableError':

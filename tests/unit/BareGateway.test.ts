@@ -61,6 +61,29 @@ function miniWorkletBundle(): string {
   return String(json.length + 1) + '\n' + json + '{}';
 }
 
+jest.mock('../../bare/wallet.bundle.js', () => {
+  const header = {
+    version: 0,
+    id: null,
+    main: '/main.js',
+    imports: {},
+    resolutions: {
+      '/main.js': {
+        '#package': '/package.json',
+        'bare-type': { addon: 'linked:libbare-type.1.4.0.so' },
+      },
+    },
+    addons: ['linked:libbare-type.1.4.0.so'],
+    assets: [],
+    files: {
+      '/package.json': { offset: 0, length: 2, mode: 420 },
+      '/main.js': { offset: 2, length: 2, mode: 420 },
+    },
+  };
+  const json = JSON.stringify(header);
+  return String(json.length + 1) + '\n' + json + '{}';
+}, { virtual: true });
+
 import { createBareWalletSessionGateway } from '../../src/services/metevo/bareGateway';
 import { Worklet } from 'react-native-bare-kit';
 
@@ -126,14 +149,10 @@ describe('bare gateway ipc bridge', () => {
     await flushMicrotasks();
 
     const worklet = lastWorklet();
-    // The gateway rewrites the linked: addon to a file: URL inside the
-    // provisioned native library directory before the worklet evaluates
-    // the bundle.
+    // The gateway passes the pre-packed bundle straight to BareKit without
+    // rewriting linked: addon specifiers (bare-module@7.0.3 resolves them natively).
     expect(worklet.started?.entry).toBe('/wallet.bundle');
-    expect(worklet.started?.source).toContain(
-      `"addon":"file://${DEVICE_CONFIG_FIXTURE.nativeLibraryDir}/libbare-type.1.4.0.so"`,
-    );
-    expect(worklet.started?.source).not.toContain('"addon":"linked:');
+    expect(worklet.started?.source).toContain('"addon":"linked:libbare-type.1.4.0.so"');
     expect(worklet.written).toHaveLength(1);
     const request = JSON.parse(worklet.written[0]);
     expect(request.method).toBe('openWallet');

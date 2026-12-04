@@ -48,11 +48,24 @@ const deviceConfigSchema = z
      * carries no URL scheme (e.g. "127.0.0.1:50001"). */
     rgbIndexerUrl: z.string().min(1),
     rgbProxyEndpoint: z.string().url(),
-    /** Absolute path of the APK's native library directory (contains the
-     * staged bare addon .so files). scripts/push-device-config.cjs derives
-     * it from `pm path` at provisioning time; the gateway rewrites the
-     * worklet bundle's linked: addon references to file: URLs below. */
-    nativeLibraryDir: z.string().min(1),
+    /** Absolute path of the APK's native library directory (legacy debug
+     * provisioning field; kept optional for backward compatibility). */
+    nativeLibraryDir: z.string().min(1).optional(),
+    /** Optional encrypted VSS backup endpoint (e.g. https://vss.example.com/vss
+     * or loopback http://127.0.0.1:8082/vss during regtest). */
+    vssUrl: z.string().url().optional(),
+    /** Allow http:// VSS URLs (regtest / loopback only). */
+    vssAllowHttp: z.boolean().optional(),
+    /** Allow starting with empty local state if VSS restore fails (false by default). */
+    vssAllowEmptyRestore: z.boolean().optional(),
+    /** Enable trusted no-broadcast virtual channels with the LSP (true by default). */
+    enableVirtualChannelsV0: z.boolean().optional(),
+    /** Regtest-only explicit mnemonic override for multi-device VSS restore tests.
+     * Ignored outside regtest. */
+    regtestMnemonic: z.string().min(1).optional(),
+    /** Regtest-only one-shot flag to take over a stale VSS fence on a clean device
+     * during automated migration tests. Ignored outside regtest. */
+    regtestClearFenceOnce: z.boolean().optional(),
   })
   .strict();
 
@@ -111,10 +124,18 @@ export function walletConfigFromDevice(
     bitcoindRpcPassword: device.bitcoindRpcPassword,
     indexerUrl: device.rgbIndexerUrl,
     proxyEndpoint: device.rgbProxyEndpoint,
+    ...(device.vssUrl ? { vssUrl: device.vssUrl } : {}),
+    ...(device.vssAllowHttp !== undefined ? { vssAllowHttp: device.vssAllowHttp } : {}),
+    ...(device.vssAllowEmptyRestore !== undefined
+      ? { vssAllowEmptyRestore: device.vssAllowEmptyRestore }
+      : {}),
+    ...(device.enableVirtualChannelsV0 !== undefined
+      ? { enableVirtualChannelsV0: device.enableVirtualChannelsV0 }
+      : {}),
   };
 }
 
 function deviceDataDirectory(): string {
   const base = FileSystem.documentDirectory ?? FileSystem.cacheDirectory ?? '';
-  return `${base}wdk-wallet`;
+  return `${base.replace(/^file:\/\//, '')}wdk-wallet`;
 }
