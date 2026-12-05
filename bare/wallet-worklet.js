@@ -13,7 +13,11 @@
  * parameters. They live in worklet memory only while the node runs.
  */
 import {
+  PaymentValidationError,
   assertPayableInvoice,
+  assertRgbReceiveRequest,
+  decodedInvoiceView,
+  createUsdmReceiveInvoice,
   createMetevoWallet,
   createUsdmLightningInvoice,
   findAssetIdByTicker,
@@ -64,7 +68,7 @@ function emitProgress(step, message) {
 
 function requireOpenWallet() {
   if (wallet === null) {
-    throw new Error('the wallet is not open')
+    throw new PaymentValidationError('the wallet is not open')
   }
   return wallet
 }
@@ -123,6 +127,7 @@ async function readStatus() {
   }
   const status = await getMetevoWalletStatus(wallet.account, usdmAssetId)
   return {
+    usdmAssetId,
     nodePubkey: status.pubkey,
     btcSpendableSat: status.btcSpendableSat,
     balanceUsdmBaseUnits: status.usdmBaseUnits,
@@ -136,6 +141,19 @@ async function submitPayment({ invoice }) {
   const response = await requireOpenWallet().account.sendPayment({ invoice })
   const paymentHash = String(response?.payment_hash ?? response?.paymentHash ?? '')
   return { paymentHash: paymentHash.length > 0 ? paymentHash : null }
+}
+
+async function decodeInvoice({ invoice }) {
+  return decodedInvoiceView(await requireOpenWallet().account.decodeInvoice(invoice))
+}
+
+async function createRgbReceiveInvoice({ assetId, amountBaseUnits }) {
+  assertRgbReceiveRequest(assetId, amountBaseUnits)
+  if (usdmAssetId === null) throw new PaymentValidationError('the USDm asset is not known to this wallet')
+  if (usdmAssetId !== assetId) throw new PaymentValidationError('unexpected receive asset')
+  const result = await createUsdmReceiveInvoice(requireOpenWallet().account, { assetId, amountBaseUnits })
+  if (!result.recipientId) throw new PaymentValidationError('RGB receive invoice has no recipient id')
+  return { invoice: result.invoice, recipientId: result.recipientId }
 }
 
 async function checkPayment({ paymentHash }) {
@@ -176,6 +194,8 @@ const handlers = {
   readStatus,
   submitPayment,
   checkPayment,
+  decodeInvoice,
+  createRgbReceiveInvoice,
   refreshTransfers,
   createUsdmInvoice,
   hasUsableChannelWith: checkUsableChannelWith,
@@ -184,6 +204,28 @@ const handlers = {
 }
 
 let receiveBuffer = ''
+
+const PRE_SUBMIT_ERROR_NAMES = new Set([
+  'InsufficientFunds',
+  'InsufficientBalance',
+  'InvalidInvoice',
+  'NotUnlocked',
+])
+
+function classifyWorkletErrorName(cause) {
+  if (cause instanceof PaymentValidationError) {
+    return 'PaymentValidationError'
+  }
+  const explicit = cause && typeof cause === 'object' ? (cause.errorName || cause.name) : null
+  if (typeof explicit === 'string' && PRE_SUBMIT_ERROR_NAMES.has(explicit)) {
+    return explicit
+  }
+  const message = cause instanceof Error ? cause.message : String(cause)
+  if (/insufficient\s*(funds|balance)/i.test(message)) {
+    return 'InsufficientFunds'
+  }
+  return 'Error'
+}
 
 async function dispatchFrame(line) {
   let request
@@ -201,7 +243,7 @@ async function dispatchFrame(line) {
     IPC.write(JSON.stringify({ id: request.id, ok: true, result }) + '\n')
   } catch (cause) {
     const error = cause instanceof Error ? cause.message : String(cause)
-    IPC.write(JSON.stringify({ id: request.id, ok: false, error }) + '\n')
+    IPC.write(JSON.stringify({ id: request.id, ok: false, error, errorName: classifyWorkletErrorName(cause) }) + '\n')
   }
 }
 

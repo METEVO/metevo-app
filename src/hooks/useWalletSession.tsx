@@ -9,6 +9,7 @@ import React, {
   type ReactNode,
 } from 'react';
 
+import { ENV } from '../config/env';
 import { ThemeMode, useThemePreference } from '../design/ThemeContext';
 import {
   PaymentNetworkStatus,
@@ -62,6 +63,7 @@ export interface WalletSession {
   createUsdmInvoice(
     amountBaseUnits: number | null,
   ): Promise<{ invoice: string; paymentHash: string | null }>;
+  createRgbReceiveInvoice(assetId: string, amountBaseUnits: number): Promise<{ invoice: string; recipientId: string }>;
   /** Whether a usable channel exists with this peer (direct route). */
   hasUsableChannelWith(peerPubkey: string): Promise<boolean>;
   /** Opens the LDK peer session (pubkey@host:port) for a direct payment. */
@@ -167,6 +169,12 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
     [withGateway],
   );
 
+  const createRgbReceiveInvoice = useCallback(
+    (assetId: string, amountBaseUnits: number) =>
+      withGateway((gateway) => gateway.createRgbReceiveInvoice(assetId, amountBaseUnits)),
+    [withGateway],
+  );
+
   const hasUsableChannelWith = useCallback(
     (peerPubkey: string) =>
       withGateway((gateway) => gateway.hasUsableChannelWith(peerPubkey)),
@@ -193,6 +201,7 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
       decodeInvoice,
       refreshTransfers,
       createUsdmInvoice,
+      createRgbReceiveInvoice,
       hasUsableChannelWith,
       connectPeer,
     }),
@@ -209,10 +218,34 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
       decodeInvoice,
       refreshTransfers,
       createUsdmInvoice,
+      createRgbReceiveInvoice,
       hasUsableChannelWith,
       connectPeer,
     ],
   );
+
+  const recoverySessionRef = useRef(session);
+  recoverySessionRef.current = session;
+  const recoveryNode = wallet?.nodePubkey ?? null;
+  useEffect(() => {
+    if (!recoveryNode || connection !== 'online' || ENV.EXPO_PUBLIC_WALLET_MODE === 'mock') return undefined;
+    let disposed = false;
+    let running = false;
+    const recover = async () => {
+      if (running || disposed) return;
+      running = true;
+      try {
+        const { purchaseRuntime, resumePurchaseOrders } = await import('../services/swap/purchaseRuntime');
+        if (disposed) return;
+        const runtime = purchaseRuntime(() => recoverySessionRef.current, recoveryNode);
+        await resumePurchaseOrders(runtime);
+      } catch { /* Orders remain durable; the purchase card exposes retry. */ }
+      finally { running = false; }
+    };
+    void recover();
+    const timer = setInterval(() => { void recover(); }, 30_000);
+    return () => { disposed = true; clearInterval(timer); };
+  }, [recoveryNode, connection]);
 
   return (
     <WalletSessionContext.Provider value={session}>
