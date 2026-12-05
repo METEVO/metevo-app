@@ -15,6 +15,7 @@ import { useTheme, useThemedStyles, type MetevoTheme } from '../design/ThemeCont
 import { designFrameWidth } from '../design/theme';
 import { InvoiceInboxProvider, useInvoiceInbox } from '../hooks/useInvoiceInbox';
 import { useIntents } from '../hooks/useIntents';
+import { BackActionProvider } from '../hooks/useBackAction';
 import { useContactImport } from '../hooks/useContactImport';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
 import { WalletSession, useWalletSession } from '../hooks/useWalletSession';
@@ -173,6 +174,9 @@ function HomeShell({ session }: { session: WalletSession }) {
         sats={formatSats(session.wallet?.btcSpendableSat ?? null)}
       />
 
+      {/* Above every panel: with a card open, Back still closes it while the
+          offline, error, connecting or provisioning panel stands in for it. */}
+      <BackActionProvider active={intent !== null} onFallback={() => simulateIntent(null)}>
       {intent !== null ? (
         <>
           {nodeOffline && (
@@ -257,6 +261,7 @@ function HomeShell({ session }: { session: WalletSession }) {
           payload={payload}
         />
       )}
+      </BackActionProvider>
 
       <View style={styles.spacer} />
 

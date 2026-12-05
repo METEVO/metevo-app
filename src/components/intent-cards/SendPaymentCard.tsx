@@ -9,7 +9,7 @@ import { InPersonPaymentCard } from './InPersonPaymentCard';
 import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useBackAction } from '../../hooks/useBackAction';
 import { usePaymentFlow } from '../../hooks/usePaymentFlow';
-import { IGNORE_BACK } from '../../utils/backActionStack';
+import { sendPaymentBackAction } from '../../utils/cardBackActions';
 import { StoredContact, listContacts } from '../../services/metevo/contacts';
 import { paymentMessage, parseWholeUsdm } from '../../services/metevo/paymentMessages';
 import {
@@ -212,8 +212,7 @@ function RelaySendPaymentCard({
     cancel();
     onClearIntent?.();
   }, [cancel, onClearIntent]);
-  const moneyMoving = stage === 'authorizing' || stage === 'submitting' || stage === 'watching';
-  useBackAction(moneyMoving ? IGNORE_BACK : finish);
+  useBackAction(sendPaymentBackAction(stage, finish));
 
   if (stage === 'requesting') {
     return (

@@ -89,4 +89,18 @@ describe('BackActionStack', () => {
     expect(afterMatchingDismiss).toBeNull();
     expect(handled.has('req-new')).toBe(true);
   });
+
+  it('keeps answering repeated Back presses with the same action', () => {
+    const stack = new BackActionStack();
+    const action = jest.fn();
+    const fallback = jest.fn();
+    stack.push(action);
+
+    stack.handle(fallback);
+    stack.handle(fallback);
+    stack.handle(fallback);
+
+    expect(action).toHaveBeenCalledTimes(3);
+    expect(fallback).not.toHaveBeenCalled();
+  });
 });
