@@ -58,7 +58,9 @@ export function useTransferWatcher() {
   }, []);
 
   const watch = useCallback(
-    (options: { transferId?: string } = {}): Promise<TransferWatchResult> => {
+    (
+      options: { transferId?: string; matches?: (entry: TransferInfo) => boolean } = {},
+    ): Promise<TransferWatchResult> => {
       if (watchRef.current !== null) {
         return watchRef.current;
       }
@@ -70,6 +72,7 @@ export function useTransferWatcher() {
         intervalMs: ENV.EXPO_PUBLIC_TRANSFER_POLL_INTERVAL_MS,
         timeoutMs: ENV.EXPO_PUBLIC_TRANSFER_SETTLE_TIMEOUT_MS,
         transferId: options.transferId,
+        matches: options.matches,
         shouldStop: () => mountedRef.current === false || cancelledRef.current,
       })
         .then((result) => {
