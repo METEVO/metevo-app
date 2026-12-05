@@ -31,13 +31,13 @@ import {
   refreshWalletTransfers,
   shutdownMetevoWallet,
 } from './compiled/services/metevo/wallet.js'
+import { createSessionGuard } from './compiled/services/metevo/sessionGuard.js'
 
 const { IPC } = BareKit
 
 // Derive a deterministic, high-entropy RLN encryption password strictly in
 // memory from the BIP-39 mnemonic (never persisted in plaintext on disk).
-let activeMnemonic = null
-let activeDerivedPassword = null
+const sessionGuard = createSessionGuard()
 
 function deriveNodePassword(mnemonic) {
   return crypto
@@ -56,13 +56,12 @@ BareRgbLightningBinding.prototype.attachExternalSigner = function noopAttachExte
 }
 
 BareRgbLightningBinding.prototype.unlock = function unlockInternalKeysManager(unlockRequest) {
+  sessionGuard.assertCanBind(this)
+  const { mnemonic, password } = sessionGuard.requireSecrets()
   const node = this.ensureNode()
-  if (!activeMnemonic || !activeDerivedPassword) {
-    throw new Error('wallet mnemonic not staged in memory before unlock')
-  }
   if (!this._sdkInitDone) {
     try {
-      node.init(activeDerivedPassword, activeMnemonic)
+      node.init(password, mnemonic)
       console.log('[worklet] SdkNode.init succeeded (deterministic KeysManager)')
     } catch (e) {
       const msg = String(e && e.message ? e.message : e)
@@ -74,8 +73,9 @@ BareRgbLightningBinding.prototype.unlock = function unlockInternalKeysManager(un
   }
   node.unlock({
     ...unlockRequest,
-    password: activeDerivedPassword,
+    password,
   })
+  sessionGuard.bind(this)
 }
 
 // On Android a worklet abort takes the whole app process down with it.
@@ -475,17 +475,51 @@ async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeo
     return { channelReady: status.usdmChannelReady }
   }
 
+  if (wallet !== null) {
+    throw new Error('another wallet is already open: shut it down first')
+  }
+
   // Restore any backup left behind if the previous crash interrupted
   // VSS rehydration, then run our fail-closed local integrity check BEFORE
   // opening or touching the network.
   recoverInterruptedRehydrationBackup(walletConfig.dataDir)
   assertLocalStateReadable(walletConfig.dataDir)
 
-  activeMnemonic = mnemonic
-  activeDerivedPassword = deriveNodePassword(mnemonic)
+  sessionGuard.stageSecrets(mnemonic, deriveNodePassword(mnemonic))
   activeDataDir = walletConfig.dataDir
   activeVssEnabled = Boolean(walletConfig.vssUrl)
 
+  try {
+    await unlockWalletNode(mnemonic, walletConfig)
+    sessionGuard.clearSecrets()
+    return await connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs })
+  } catch (cause) {
+    await discardFailedOpen()
+    throw cause
+  } finally {
+    sessionGuard.clearSecrets()
+  }
+}
+
+async function discardFailedOpen() {
+  const failedWallet = wallet
+  const dataDir = activeDataDir
+  wallet = null
+  activeDataDir = null
+  activeVssEnabled = false
+  sessionGuard.releaseNode()
+  if (failedWallet === null) {
+    return
+  }
+  try {
+    await shutdownMetevoWallet(failedWallet)
+    clearVssSessionMarker(dataDir)
+  } catch (cause) {
+    console.warn('[worklet] shutdown after failed open did not complete:', cause)
+  }
+}
+
+async function unlockWalletNode(mnemonic, walletConfig) {
   try {
     wallet = await createMetevoWallet(mnemonic, walletConfig)
   } catch (cause) {
@@ -521,7 +555,9 @@ async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeo
       throw cause
     }
   }
+}
 
+async function connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs }) {
   if (activeVssEnabled) {
     writeVssSessionMarker(walletConfig.dataDir)
   }
@@ -668,6 +704,7 @@ async function vssClearFence({ mnemonic, walletConfig }) {
 }
 
 async function shutdown() {
+  sessionGuard.clearSecrets()
   if (wallet !== null) {
     if (activeVssEnabled) {
       await triggerVssBackup('shutdown')
@@ -677,9 +714,9 @@ async function shutdown() {
       await shutdownMetevoWallet(wallet)
     } finally {
       wallet = null
+      activeDataDir = null
       activeVssEnabled = false
-      activeMnemonic = null
-      activeDerivedPassword = null
+      sessionGuard.releaseNode()
       clearVssSessionMarker(dirToClean)
     }
   }
