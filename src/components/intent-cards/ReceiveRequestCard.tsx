@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
 import SuccessVoice from '../../assets/voice_success_dark.svg';
@@ -13,6 +13,7 @@ import { useWalletSession } from '../../hooks/useWalletSession';
 import { ENV } from '../../config/env';
 import { getLocalLink, isLocalLinkNative } from '../../services/localelink';
 import { recordSettledPayment, type PaymentChannel } from '../../services/metevo/paymentJournal';
+import { isReceiveOfAmount } from '../../services/metevo/transferWatcher';
 import { metevoDesignTokens } from '../../design/designTokens';
 import { scale, layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
@@ -148,6 +149,7 @@ export function ReceiveRequestCard({
   useEffect(() => {
     return () => {
       const link = linkRef.current;
+      if (isLocalLinkActive) cancelledRef.current = true;
       if (link !== null && isLocalLinkActive) {
         void link.stopGroup().catch(() => undefined);
       }
@@ -184,7 +186,7 @@ export function ReceiveRequestCard({
       // payment hash; blind invoices fall back to the transfer watch.
       const pending = created.paymentHash
         ? watcher.watchPayment(created.paymentHash)
-        : watcher.watch();
+        : watcher.watch({ matches: isReceiveOfAmount(baseUnits) });
       publicWatchRef.current = pending;
       const result = await pending;
       publicWatchRef.current = null;
@@ -219,8 +221,14 @@ export function ReceiveRequestCard({
   }, [amountDraft, createRequest]);
 
   const startLocalReceive = useCallback(async () => {
+    if (linkRef.current !== null || localStageRef.current === 'local-preparing') {
+      setNote('The previous local session is still stopping. Try again shortly.');
+      return;
+    }
     setNote(null);
     cancelledRef.current = false;
+    localStageRef.current = 'local-preparing';
+    setStage('local-preparing');
     // The watcher is single-flight: end the pending public request and let it
     // unwind first, otherwise the local flow would inherit its promise and
     // report its outcome as this one.
@@ -231,26 +239,35 @@ export function ReceiveRequestCard({
       await pending;
       publicWatchRef.current = null;
     }
+    if (cancelledRef.current || AppState.currentState !== 'active') return;
     abandonedRef.current = false;
+    localStageRef.current = 'local-preparing';
     setStage('local-preparing');
     const link = getLocalLink();
     linkRef.current = link;
     try {
       const { sessionId, passphrase } = await generateLocalLinkSecrets();
+      if (cancelledRef.current) return;
       await link.startTagEmulation({
         ssid: `DIRECT-metevo-${sessionId.slice(0, 4)}`,
         password: passphrase,
         sessionId,
       });
-      const group = await link.startGroup(48_444);
-      const { invoice } = await createUsdmInvoice(amountBaseUnits);
+      if (cancelledRef.current) return;
+      await link.startGroup(48_444);
+      if (cancelledRef.current) return;
+      const { invoice, paymentHash } = await createUsdmInvoice(amountBaseUnits);
+      if (cancelledRef.current) return;
       await link.serveInvoice({ sessionId, invoice });
+      if (cancelledRef.current) return;
 
       setStage('local-serving');
       // The payer taps, joins the group and pays the invoice; the watcher
       // owns the settlement outcome (attention pulse on start, then
       // success/error feedback on the terminal state).
-      const result = await watcher.watch();
+      const result = paymentHash
+        ? await watcher.watchPayment(paymentHash)
+        : await watcher.watch({ matches: isReceiveOfAmount(amountBaseUnits) });
       if (cancelledRef.current) {
         return; // user cancelled: the finally below already tore down
       }
@@ -281,7 +298,7 @@ export function ReceiveRequestCard({
       await link.stopGroup().catch(() => undefined);
       linkRef.current = null;
     }
-  }, [createUsdmInvoice, watcher]);
+  }, [amountBaseUnits, createUsdmInvoice, watcher]);
 
   const stopLocalReceive = useCallback(() => {
     cancelledRef.current = true;
@@ -291,6 +308,19 @@ export function ReceiveRequestCard({
       watcher.stopWatching();
     }
     setStage('compose');
+  }, [watcher]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') return;
+      if (localStageRef.current !== 'local-preparing' && localStageRef.current !== 'local-serving') return;
+      cancelledRef.current = true;
+      watcher.stopWatching();
+      void linkRef.current?.stopGroup().catch(() => undefined);
+      setStage('compose');
+      setNote('The local receive session ended. Start a new session to receive in person.');
+    });
+    return () => subscription.remove();
   }, [watcher]);
 
   const stopWaiting = useCallback(() => {

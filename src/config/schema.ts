@@ -172,6 +172,9 @@ const baseAppEnvSchema = z.object({
   EXPO_PUBLIC_LOCAL_LINK_PORT: intFromEnv(48_444, 1024, 65_535),
 });
 
+/** Every public key the app reads; each needs a literal access in env.ts. */
+export const APP_ENV_KEYS = Object.keys(baseAppEnvSchema.shape);
+
 export const appEnvSchema = baseAppEnvSchema.superRefine((env, context) => {
   if (env.EXPO_PUBLIC_WALLET_MODE === 'remote' && env.EXPO_PUBLIC_RLN_NODE_URL === undefined) {
     context.addIssue({
