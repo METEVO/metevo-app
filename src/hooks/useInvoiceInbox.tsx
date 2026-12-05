@@ -16,6 +16,7 @@ import {
   MetevoLspError,
 } from '../services/metevo/lsp-api';
 import { loadRelayClient, relayAvailable } from '../services/metevo/relayClient';
+import { dismissInboxRequest } from '../utils/backActionStack';
 
 /**
  * The recipient's side of the invoice relay: while the wallet is open, the
@@ -38,8 +39,8 @@ interface InvoiceInboxState {
   error: string | null;
   accept(requestId: string, invoice: string, paymentHash: string | null): Promise<void>;
   decline(): Promise<void>;
-  /** Stops showing the current request (the card's Done). */
-  dismiss(): void;
+  /** Stops showing the given request (or the current one when omitted). */
+  dismiss(requestId?: string): void;
 }
 
 const InvoiceInboxContext = createContext<InvoiceInboxState | null>(null);
@@ -170,12 +171,9 @@ export function InvoiceInboxProvider({
     setError(null);
   }, [pending, nodePubkey]);
 
-  const dismiss = useCallback(() => {
-    if (pending !== null) {
-      handledRef.current.add(pending.requestId);
-    }
-    setPending(null);
-  }, [pending]);
+  const dismiss = useCallback((requestId?: string) => {
+    setPending((current) => dismissInboxRequest(current, handledRef.current, requestId));
+  }, []);
 
   const value = useMemo(
     () => ({ pending, error, accept, decline, dismiss }),

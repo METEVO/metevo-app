@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Share, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { MetevoTheme, useTheme, useThemedStyles } from '../../design/ThemeContext';
+import { useBackAction } from '../../hooks/useBackAction';
 import {
   StoredContact,
   forgetContact,
@@ -24,6 +25,18 @@ import { OwnContactPanel } from './OwnContactPanel';
  */
 type ContactsStage = 'list' | 'details' | 'qr' | 'scan' | 'add' | 'alias' | 'delete' | 'self';
 
+/** Where Back leads from each stage, matching its on-screen way out; null closes the card. */
+const PREVIOUS_STAGE: Record<ContactsStage, ContactsStage | null> = {
+  list: null,
+  details: 'list',
+  add: 'list',
+  alias: 'add',
+  delete: 'details',
+  qr: 'details',
+  scan: 'list',
+  self: 'list',
+};
+
 interface ContactsPanelProps {
   /** Clears the canvas back to the home idle hint (the Done action). */
   onClearIntent?: () => void;
@@ -44,6 +57,8 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
 
   const selected =
     contacts?.find((contact) => contact.nodePubkey === selectedPubkey) ?? null;
+  const previousStage = PREVIOUS_STAGE[stage];
+  useBackAction(previousStage === null ? null : () => setStage(previousStage));
 
   const reload = useCallback(async () => {
     setContacts(await listContacts());

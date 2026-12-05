@@ -1,5 +1,6 @@
 import { Image } from 'react-native';
 
+import { PaymentValidationError } from './paymentGuard';
 import { ENV } from '../../config/env';
 import {
   loadDeviceWalletConfig,
@@ -138,8 +139,14 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
     pending.delete(Number(frame.id));
     if (frame.ok === true) {
       pendingRequest.resolve(frame.result);
+    } else if (frame.errorName === 'PaymentValidationError') {
+      pendingRequest.reject(new PaymentValidationError(String(frame.error ?? 'worklet error')));
     } else {
-      pendingRequest.reject(new Error(String(frame.error ?? 'worklet error')));
+      const error = new Error(String(frame.error ?? 'worklet error'));
+      if (typeof frame.errorName === 'string' && frame.errorName.length > 0) {
+        error.name = frame.errorName;
+      }
+      pendingRequest.reject(error);
     }
   }
 
@@ -219,6 +226,12 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       return (await request('submitPayment', {
         invoice: proposal.invoice,
       })) as { paymentHash: string | null };
+    },
+    async decodeInvoice(invoice) {
+      return await request('decodeInvoice', { invoice }) as import('./paymentGuard').DecodedInvoiceView;
+    },
+    async createRgbReceiveInvoice(assetId, amountBaseUnits) {
+      return await request('createRgbReceiveInvoice', { assetId, amountBaseUnits }) as { invoice: string; recipientId: string };
     },
     async checkPayment(paymentHash): Promise<MetevoPaymentStatus> {
       return (await request('checkPayment', { paymentHash })) as MetevoPaymentStatus;
