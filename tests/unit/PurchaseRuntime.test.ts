@@ -16,6 +16,7 @@ jest.mock('../../src/config/env', () => ({
 jest.mock('../../src/services/swap/purchaseStore', () => ({ purchaseLedgerFor: () => mockLedger }));
 jest.mock('../../src/services/metevo/relayClient', () => ({ loadRelayClient: async () => ({ claim: mockClaim }) }));
 import { purchaseRuntime, resumePurchaseOrders } from '../../src/services/swap/purchaseRuntime';
+import { PRE_SUBMIT_REJECTION_NAMES } from '../../src/services/metevo/rlnRestClient';
 
 const quote = {
   paymentHash: 'a'.repeat(64), invoice: 'lnbcrt1test', sats: 1000, usdAmount: 1,
@@ -97,11 +98,31 @@ test.each([
   expect(submitPayment).not.toHaveBeenCalled();
 });
 
-test('bare/phone InsufficientFunds rejection maps to PaymentValidationError so the order is not stuck paying', async () => {
+test.each([...PRE_SUBMIT_REJECTION_NAMES])(
+  '%s rejection maps to PaymentValidationError so the order is not stuck paying',
+  async (errorName) => {
+    const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
+    const { runtime, submitPayment } = setup();
+    const rejection = new Error('rejected before submission');
+    rejection.name = errorName;
+    submitPayment.mockRejectedValueOnce(rejection);
+    await expect(runtime.ports.payInvoice(quote.invoice)).rejects.toBeInstanceOf(PaymentValidationError);
+  },
+);
+
+test('an RlnApiError from the node keeps the same classification', async () => {
+  const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
+  const { RlnApiError } = await import('../../src/services/metevo/rlnRestClient');
+  const { runtime, submitPayment } = setup();
+  submitPayment.mockRejectedValueOnce(new RlnApiError('/sendpayment', 403, 'LockedNode'));
+  await expect(runtime.ports.payInvoice(quote.invoice)).rejects.toBeInstanceOf(PaymentValidationError);
+});
+
+test('a transport failure stays ambiguous instead of becoming a definitive rejection', async () => {
   const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
   const { runtime, submitPayment } = setup();
-  const rejection = new Error('insufficient balance');
-  rejection.name = 'InsufficientFunds';
-  submitPayment.mockRejectedValueOnce(rejection);
-  await expect(runtime.ports.payInvoice(quote.invoice)).rejects.toBeInstanceOf(PaymentValidationError);
+  const failure = new Error('timeout');
+  failure.name = 'RlnUnreachableError';
+  submitPayment.mockRejectedValueOnce(failure);
+  await expect(runtime.ports.payInvoice(quote.invoice)).rejects.not.toBeInstanceOf(PaymentValidationError);
 });

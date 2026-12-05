@@ -1,7 +1,7 @@
 import type { WalletSession } from '../../hooks/useWalletSession';
 import { ENV } from '../../config/env';
 import { PaymentValidationError } from '../metevo/paymentGuard';
-import { RlnApiError } from '../metevo/rlnRestClient';
+import { PRE_SUBMIT_REJECTION_NAMES, RlnApiError } from '../metevo/rlnRestClient';
 import { loadRelayClient } from '../metevo/relayClient';
 import { purchaseLedgerFor } from './purchaseStore';
 import { completeUsdmPurchase, UsdmPurchasePorts } from './usdmPurchase';
@@ -24,9 +24,8 @@ export function purchaseRuntime(session: () => WalletSession, nodePubkey: string
       try { return await wallet().submitPayment({ invoice }); }
       catch (error) {
         // These node errors explicitly reject submission; transport errors stay ambiguous.
-        const REJECTION_NAMES = ['InsufficientFunds', 'InsufficientBalance', 'InvalidInvoice', 'NotUnlocked'];
         const errorName = error instanceof RlnApiError ? error.errorName : error instanceof Error ? error.name : '';
-        if (REJECTION_NAMES.includes(errorName)) {
+        if ((PRE_SUBMIT_REJECTION_NAMES as readonly string[]).includes(errorName)) {
           throw new PaymentValidationError('the node rejected the payment before submission');
         }
         throw error;

@@ -26,6 +26,26 @@ export class RlnUnreachableError extends Error {
   }
 }
 
+/**
+ * Node error names that reject a payment BEFORE it can be broadcast, so the
+ * sats never left the wallet. Callers may treat these as a definitive failure;
+ * every other name (transport, 5xx, unknown) stays ambiguous and must never be
+ * retried automatically.
+ *
+ * The list mirrors the vocabulary the node actually answers with: the USDm
+ * asset cases (`InsufficientAssets`) and a locked node (`LockedNode`) are as
+ * definitive as the sats cases, and describeWalletError() already distinguishes
+ * them for the user.
+ */
+export const PRE_SUBMIT_REJECTION_NAMES = [
+  'InsufficientFunds',
+  'InsufficientBalance',
+  'InsufficientAssets',
+  'InvalidInvoice',
+  'NotUnlocked',
+  'LockedNode',
+] as const;
+
 const nodeInfoSchema = z
   .object({
     pubkey: z.string(),
