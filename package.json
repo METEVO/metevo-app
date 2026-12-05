@@ -10,6 +10,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run compile:worklet",
     "test": "jest",
     "postinstall": "patch-package",
     "bundle:wallet": "npm run compile:worklet && bare-pack bare/wallet-worklet.js --linked --imports node_modules/bare-node-runtime/imports.json -o bare/wallet.rlnbundle",

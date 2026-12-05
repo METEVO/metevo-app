@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 
 /**
@@ -14,8 +15,15 @@ import path from 'path';
  * module graph links without a SyntaxError. Native addon resolution is
  * expected to fail here (no Android .so files / Bare-native crypto on
  * this host) - only parse/link-time syntax errors are a real regression.
+ *
+ * `bare/compiled` is build output (`npm run compile:worklet`, run by the
+ * `pretest` hook). A checkout without it has nothing to link yet, so skip
+ * instead of failing on a missing directory.
  */
-test('the worklet entry module graph has no duplicate-declaration syntax errors', () => {
+const compiledDir = path.join(__dirname, '../../bare/compiled');
+const ifCompiled = fs.existsSync(compiledDir) ? test : test.skip;
+
+ifCompiled('the worklet entry module graph has no duplicate-declaration syntax errors', () => {
   const bareBinary = path.join(
     path.dirname(require.resolve('bare-runtime/package')),
     'bin/bare',
