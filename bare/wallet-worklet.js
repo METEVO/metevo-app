@@ -179,8 +179,15 @@ function assertLocalStateReadable(dataDir) {
       if (stat.size < 100) {
         throw new Error(`rln_db truncated (${stat.size} bytes)`)
       }
-      const bytes = fs.readFileSync(rlnDbPath)
-      const header = Buffer.from(bytes.subarray(0, 16)).toString('latin1')
+      const fd = fs.openSync(rlnDbPath, 'r')
+      let header = ''
+      try {
+        const headerBytes = Buffer.alloc(16)
+        const read = fs.readSync(fd, headerBytes, 0, 16, 0)
+        header = Buffer.from(headerBytes.subarray(0, read)).toString('latin1')
+      } finally {
+        fs.closeSync(fd)
+      }
       if (header !== SQLITE_MAGIC) {
         throw new Error('rln_db failed SQLite header check')
       }

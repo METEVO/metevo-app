@@ -42,14 +42,6 @@ type PendingRequest = {
   reject: (cause: Error) => void;
 };
 
-function createWorkletError(message: string, errorCode?: unknown): Error {
-  const err = new Error(message);
-  if (typeof errorCode === 'string' && errorCode.length > 0) {
-    err.name = errorCode;
-  }
-  return err;
-}
-
 /**
  * The device gateway: runs the real native rgb-lightning-node inside a Bare
  * worklet and talks to it over IPC with the same WalletSessionGateway contract
@@ -199,6 +191,7 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
         try {
           const device = await loadDeviceWalletConfig();
           const skipRegtestAuth =
+            typeof __DEV__ === 'boolean' && __DEV__ &&
             ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
             !ENV.EXPO_PUBLIC_WALLET_AUTH &&
             Boolean(device.regtestMnemonic);
@@ -218,6 +211,7 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
             'words',
           );
           const effectiveMnemonic =
+            typeof __DEV__ === 'boolean' && __DEV__ &&
             ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' && device.regtestMnemonic
               ? device.regtestMnemonic
               : mnemonic;

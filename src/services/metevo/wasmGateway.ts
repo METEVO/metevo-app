@@ -112,6 +112,10 @@ export function createWasmWalletSessionGateway(): WalletSessionGateway {
       });
     },
 
+    async createRgbReceiveInvoice(): Promise<{ invoice: string; recipientId: string }> {
+      throw new Error('RGB on-chain receive is not available in wasm mode');
+    },
+
     async hasUsableChannelWith(peerPubkey: string): Promise<boolean> {
       return wasmCall<boolean>('hasChannel', { peerPubkey });
     },
