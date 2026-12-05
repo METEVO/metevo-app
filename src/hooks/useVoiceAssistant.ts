@@ -6,6 +6,7 @@ import { parseWalletInstruction } from '../ai/qwen';
 import { createClipHandoff } from '../voice/clipHandoff';
 import { cleanTranscript } from '../voice/stt';
 import { understandTranscript } from '../voice/intents';
+import { createAnswerVisibilityWindow, voiceStatusLine } from '../voice/statusLine';
 import {
   OrchestratorPorts,
   VoiceOrchestrator,
@@ -147,9 +148,21 @@ export function useVoiceAssistant(
     orchestratorRef.current?.release();
   }, []);
 
+  // An answer is shown only for a short while after it lands: left on the
+  // line, it reads as the state of whatever screen comes next.
+  const answer = snapshot.reply ?? snapshot.error;
+  const [answerVisible, setAnswerVisible] = useState(false);
+  const visibilityWindowRef = useRef<ReturnType<typeof createAnswerVisibilityWindow> | null>(null);
+  if (visibilityWindowRef.current === null) {
+    visibilityWindowRef.current = createAnswerVisibilityWindow(setAnswerVisible);
+  }
+  useEffect(() => {
+    visibilityWindowRef.current?.update(answer);
+  }, [answer]);
+  useEffect(() => () => visibilityWindowRef.current?.dispose(), []);
+
   /** The voice line the home shell renders: replies, failures, and the
    * runtime's provisioning progress, whichever is most current. */
-  const runtimeError = runtimeState.errors.stt ?? runtimeState.errors.llm ?? null;
   const runtimeBusy =
     runtimeState.statuses.stt === 'downloading' ||
     runtimeState.statuses.stt === 'loading' ||
@@ -165,11 +178,15 @@ export function useVoiceAssistant(
     (snapshot.phase === 'transcribing' ? 'Transcribing…' : null) ??
     (snapshot.phase === 'understanding' ? 'Understanding…' : null) ??
     (snapshot.phase === 'acting' ? 'Working on it…' : null);
-  const message = busy
-    ? progress
-    : snapshot.reply ?? snapshot.error ?? runtimeError ?? progress;
-  const messageIsError =
-    snapshot.error !== null || runtimeError !== null || snapshot.phase === 'error';
+  const statusLine = voiceStatusLine({
+    busy,
+    progress,
+    reply: answerVisible ? snapshot.reply : null,
+    turnError: answerVisible ? snapshot.error : null,
+    sttError: runtimeState.errors.stt,
+  });
+  const message = statusLine.message;
+  const messageIsError = statusLine.isError;
 
   return {
     phase: snapshot.phase,
