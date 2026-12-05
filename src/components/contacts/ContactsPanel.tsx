@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Share, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { MetevoTheme, useTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useBackAction } from '../../hooks/useBackAction';
@@ -12,13 +12,18 @@ import {
 } from '../../services/metevo/contacts';
 import { layout, scale } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
+import { encodeContactLink } from '../../services/metevo/contactLink';
+import { useContactImport } from '../../hooks/useContactImport';
+import { ContactQrCode } from './ContactQrCode';
+import { ContactQrScanner } from './ContactQrScanner';
+import { OwnContactPanel } from './OwnContactPanel';
 
 /**
  * The contact book. A contact is a local label plus the node pubkey the
  * relay needs: the spoken name never leaves the phone, and a payment can
  * only be addressed to a saved node.
  */
-type ContactsStage = 'list' | 'details' | 'add' | 'alias' | 'delete';
+type ContactsStage = 'list' | 'details' | 'qr' | 'scan' | 'add' | 'alias' | 'delete' | 'self';
 
 /** Where Back leads from each stage, matching its on-screen way out; null closes the card. */
 const PREVIOUS_STAGE: Record<ContactsStage, ContactsStage | null> = {
@@ -27,6 +32,9 @@ const PREVIOUS_STAGE: Record<ContactsStage, ContactsStage | null> = {
   add: 'list',
   alias: 'add',
   delete: 'details',
+  qr: 'details',
+  scan: 'list',
+  self: 'list',
 };
 
 interface ContactsPanelProps {
@@ -43,6 +51,9 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
   const [nameDraft, setNameDraft] = useState('');
   const [pubkeyDraft, setPubkeyDraft] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const sharingRef = useRef(false);
+  const { controller: contactImports } = useContactImport();
 
   const selected =
     contacts?.find((contact) => contact.nodePubkey === selectedPubkey) ?? null;
@@ -54,7 +65,7 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
   }, []);
 
   useEffect(() => {
-    void reload();
+    void reload().catch(() => setFieldError('Your contacts could not be loaded.'));
   }, [reload]);
 
   function resetDraft() {
@@ -104,6 +115,67 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
       setStage('list');
       return reload();
     });
+  }
+
+  async function shareSelected() {
+    if (selected === null || sharingRef.current) return;
+    sharingRef.current = true;
+    setSharing(true);
+    setFieldError(null);
+    try {
+      await Share.share({ message: encodeContactLink(selected) });
+    } catch {
+      setFieldError('The contact could not be shared. Check its name and try again.');
+    } finally {
+      sharingRef.current = false;
+      setSharing(false);
+    }
+  }
+
+  // Closing Contacts frees the shell, which then opens the same confirmation
+  // card a deep link would.
+  const importScannedLink = useCallback((link: string) => {
+    if (!contactImports.enqueue(link)) return false;
+    onClearIntent?.();
+    return true;
+  }, [contactImports, onClearIntent]);
+
+  const leaveScanner = useCallback(() => setStage('list'), []);
+
+  function showSelectedQr() {
+    if (selected === null) return;
+    try {
+      encodeContactLink(selected);
+      setFieldError(null);
+      setStage('qr');
+    } catch {
+      setFieldError('The QR code could not be created. Check the contact name and try again.');
+    }
+  }
+
+  if (stage === 'self') {
+    return <OwnContactPanel onBack={() => setStage('list')} />;
+  }
+
+  if (stage === 'scan') {
+    return <ContactQrScanner onContactLink={importScannedLink} onCancel={leaveScanner} />;
+  }
+
+  if (stage === 'qr' && selected !== null) {
+    return (
+      <View style={styles.canvas}>
+        <Text style={theme.typography.title}>{selected.name}</Text>
+        <View style={styles.qr}>
+          <ContactQrCode
+            link={encodeContactLink(selected)}
+            accessibilityLabel={`QR code to add ${selected.name}`}
+          />
+        </View>
+        <Text style={theme.typography.body}>Ask the other person to tap Scan QR code in Contacts.</Text>
+        <Text style={theme.typography.caption}>Only the name and the public node key are inside.</Text>
+        <ActionButton label="Back" variant="outlined" onPress={() => setStage('details')} />
+      </View>
+    );
   }
 
   if (stage === 'add') {
@@ -169,6 +241,14 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
         <Text style={theme.typography.title}>{selected.name}</Text>
         <Text style={styles.pubkey}>{selected.nodePubkey}</Text>
         <Text style={theme.typography.caption}>Payments are addressed to this node.</Text>
+        {fieldError !== null && <Text style={styles.error} accessibilityLiveRegion="polite">{fieldError}</Text>}
+        <ActionButton
+          label={sharing ? 'Sharing…' : 'Share contact'}
+          variant="outlined"
+          onPress={() => void shareSelected()}
+          disabled={sharing}
+        />
+        <ActionButton label="Show QR code" variant="outlined" onPress={showSelectedQr} />
         <View style={styles.actions}>
           <ActionButton label="Back" variant="outlined" onPress={() => setStage('list')} />
           <ActionButton
@@ -188,6 +268,7 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
       <View style={styles.header}>
         <Text style={styles.title}>Contacts</Text>
         <Text style={theme.typography.body}>Saved only on this phone.</Text>
+        {fieldError !== null && <Text style={styles.error}>{fieldError}</Text>}
         {contacts !== null && contacts.length === 0 && (
           <Text style={theme.typography.body}>No contacts yet.</Text>
         )}
@@ -199,6 +280,7 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
             style={styles.rowCard}
             onPress={() => {
               setSelectedPubkey(contact.nodePubkey);
+              setFieldError(null);
               setStage('details');
             }}
             accessibilityRole="button"
@@ -210,6 +292,18 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
             </Text>
           </TouchableOpacity>
         ))}
+      </View>
+      <View style={styles.actions}>
+        <ActionButton label="My contact" variant="outlined" onPress={() => setStage('self')} grow />
+        <ActionButton
+          label="Scan QR code"
+          variant="outlined"
+          onPress={() => {
+            setFieldError(null);
+            setStage('scan');
+          }}
+          grow
+        />
       </View>
       <View style={styles.actions}>
         <ActionButton
@@ -294,6 +388,9 @@ const makeStyles = (theme: MetevoTheme) => ({
   error: {
     ...theme.typography.caption,
     color: theme.voiceStates.attention.fill,
+  },
+  qr: {
+    alignItems: 'center' as const,
   },
   actions: {
     flexDirection: 'row' as const,
