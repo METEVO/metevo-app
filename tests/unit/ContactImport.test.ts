@@ -7,7 +7,7 @@ import {
   rememberContact,
   rememberPendingContact,
 } from '../../src/services/metevo/contacts';
-import { replyForContactImport } from '../../src/voice/replies';
+import { pendingMatchCaption, replyForContactImport } from '../../src/voice/replies';
 import { pendingHomeEvent } from '../../src/utils/pendingHomeEvent';
 import type { StoredContact } from '../../src/services/metevo/contacts';
 
@@ -253,7 +253,14 @@ describe('contact import lifecycle', () => {
 });
 
 describe('Home incoming-event arbitration', () => {
-  const ready = { walletReady: true, cardBusy: false, voiceBusy: false, hasInvoice: false, hasContact: true };
+  const ready = {
+    walletReady: true,
+    cardBusy: false,
+    invoiceCardOpen: false,
+    voiceBusy: false,
+    hasInvoice: false,
+    hasContact: true,
+  };
   test.each(['wallet', 'card', 'voice'])('defers an import while %s is unavailable or busy', (reason) => {
     const state = { ...ready, walletReady: reason !== 'wallet', cardBusy: reason === 'card', voiceBusy: reason === 'voice' };
     expect(pendingHomeEvent(state)).toBeNull();
@@ -263,6 +270,13 @@ describe('Home incoming-event arbitration', () => {
     expect(pendingHomeEvent({ ...ready, hasInvoice: true, cardBusy: true })).toBeNull();
     expect(pendingHomeEvent(ready)).toBe('import-contact');
     expect(pendingHomeEvent({ ...ready, hasContact: false })).toBeNull();
+  });
+  test('a newer invoice request replaces an open invoice-request card', () => {
+    const invoiceCardOpen = { ...ready, cardBusy: true, invoiceCardOpen: true };
+    expect(pendingHomeEvent({ ...invoiceCardOpen, hasInvoice: true })).toBe('invoice-request');
+    expect(pendingHomeEvent(invoiceCardOpen)).toBeNull();
+    expect(pendingHomeEvent({ ...invoiceCardOpen, hasInvoice: true, voiceBusy: true })).toBeNull();
+    expect(pendingHomeEvent({ ...invoiceCardOpen, hasInvoice: true, walletReady: false })).toBeNull();
   });
 });
 
@@ -291,7 +305,12 @@ describe('importing phone and email (v2 links)', () => {
     await rememberPendingContact('Mamma', { phone: '+393331234567' });
     const controller = new ContactImportController(realStore);
     await openAndWait(controller, v2Link);
-    expect(controller.getSnapshot().active).toMatchObject({ stage: 'review', name: 'Mamma', pendingName: 'Mamma', error: null });
+    expect(controller.getSnapshot().active).toMatchObject({
+      stage: 'review', name: 'Mamma', pendingName: 'Mamma', pendingMatch: 'phone', error: null,
+    });
+    const review = controller.getSnapshot().active!;
+    expect(replyForContactImport(review)).toContain('phone number you saved for Mamma');
+    expect(replyForContactImport(review)).not.toContain('sent their');
     await controller.confirm();
     expect(controller.getSnapshot().active?.stage).toBe('saved');
     expect(await listPendingContacts()).toEqual([]);
@@ -382,5 +401,15 @@ describe('undecided links', () => {
     expect(controller.undecidedLinks()).toEqual([link, other]);
     await controller.confirm();
     expect(controller.undecidedLinks()).toEqual([other]);
+  });
+});
+
+describe('pending contact match copy', () => {
+  test('says which saved detail the link repeats and that it proves nothing', () => {
+    expect(pendingMatchCaption('Mamma', 'phone')).toBe(
+      'This link carries the phone number you saved for Mamma. That does not prove it comes from Mamma: check with them in person before you pay.',
+    );
+    expect(pendingMatchCaption('Mamma', 'email')).toContain('the email you saved');
+    expect(pendingMatchCaption('Mamma', 'phone-and-email')).toContain('the phone number and email you saved');
   });
 });

@@ -1,8 +1,10 @@
+import { appEnvSchema } from '../../src/config/schema';
 import { decodeContactLink } from '../../src/services/metevo/contactLink';
 import {
   ContactRequestUnavailableError,
   createMockContactRequestRelay,
   createUnavailableContactRequestRelay,
+  getContactRequestRelay,
 } from '../../src/services/metevo/contactRequestRelay';
 import {
   listPendingContacts,
@@ -59,5 +61,30 @@ describe('contact request relay seam', () => {
     await markPendingContactRequested(luca.id, 'request-1');
     await expect(listPendingContacts()).resolves.toMatchObject([{ id: luca.id, requestId: 'request-1' }]);
     await expect(markPendingContactRequested('missing', 'request-2')).rejects.toThrow('not found');
+  });
+});
+
+describe('demo contact relay gate', () => {
+  test('the demo relay is off unless a build turns it on', () => {
+    expect(appEnvSchema.parse({}).EXPO_PUBLIC_DEMO_CONTACT_RELAY).toBe(false);
+    expect(appEnvSchema.parse({ EXPO_PUBLIC_DEMO_CONTACT_RELAY: 'true' }).EXPO_PUBLIC_DEMO_CONTACT_RELAY).toBe(true);
+  });
+
+  test('without the demo flag no contact is fabricated', async () => {
+    const relay = getContactRequestRelay({ demo: false });
+    await expect(relay.sendContactRequest({ to: { phone: '+393331234567' }, from: ME })).rejects.toBeInstanceOf(
+      ContactRequestUnavailableError,
+    );
+  });
+
+  test('with the demo flag the stand-in answers with a demo contact', async () => {
+    const relay = getContactRequestRelay({ demo: true });
+    const { requestId } = await relay.sendContactRequest({ to: { phone: '+393331234567' }, from: ME });
+    await expect(relay.pollContactRequest(requestId)).resolves.toEqual({ status: 'pending' });
+    const answer = await relay.pollContactRequest(requestId);
+    expect(answer.status).toBe('answered');
+    if (answer.status !== 'answered') return;
+    expect(decodeContactLink(answer.link)).toMatchObject({ name: 'Demo contact', phone: '+393331234567' });
+    expect(getContactRequestRelay({ demo: true })).toBe(relay);
   });
 });

@@ -3,6 +3,7 @@ jest.mock('../../src/services/metevo/secure-store', () => ({
   authenticateToAccessSecrets: jest.fn(),
 }));
 
+import { PaymentValidationError } from '../../src/services/metevo/paymentGuard';
 import {
   REMOTE_WALLET_ID,
   RemoteRlnGatewayDependencies,
@@ -34,6 +35,7 @@ function fakeClient(overrides: Partial<RlnRestClient> = {}): jest.Mocked<RlnRest
     findNiaAssetIdByTicker: jest.fn(async () => USDM),
     listChannels: jest.fn(async () => [usableUsdmChannel()]),
     listPayments: jest.fn(async () => []),
+    createRgbReceiveInvoice: jest.fn(async () => ({ invoice: 'rgb:invoice', recipientId: 'utxob:recipient' })),
     createLnInvoice: jest.fn(async () => 'lnbcrt1invoice'),
     decodeLnInvoicePaymentHash: jest.fn(async () => 'f'.repeat(64)),
     decodeLnInvoice: jest.fn(async () => ({
@@ -249,3 +251,36 @@ describe('remote RLN wallet gateway', () => {
     await expect(gateway.readStatus()).resolves.toMatchObject({ nodePubkey: null });
   });
 });
+
+ test('RGB gateway refuses unknown/wrong asset or missing proxy with PaymentValidationError', async () => {
+   const client = fakeClient();
+   const { gateway } = gatewayWith(client, { loadRgbProxyEndpoint: async () => 'rpc://proxy.test/json-rpc' });
+   await gateway.openWallet('remote-rln-node', () => {});
+   await expect(gateway.createRgbReceiveInvoice('wrong', 100000000)).rejects.toThrow(PaymentValidationError);
+   await expect(gateway.createRgbReceiveInvoice(USDM, 0)).rejects.toThrow(PaymentValidationError);
+   expect(client.createRgbReceiveInvoice).not.toHaveBeenCalled();
+   await expect(gateway.createRgbReceiveInvoice(USDM, 100000000)).resolves.toEqual({ invoice: 'rgb:invoice', recipientId: 'utxob:recipient' });
+
+   // Refuses when the session asset id is unknown (never forwards an untrusted asset id).
+   const unknownAssetClient = fakeClient({
+     findNiaAssetIdByTicker: jest.fn(async () => null),
+     listChannels: jest.fn(async () => []),
+   });
+   const { gateway: unknownGateway } = gatewayWith(unknownAssetClient, {
+     loadRgbProxyEndpoint: async () => 'rpc://proxy.test/json-rpc',
+   });
+   await unknownGateway.openWallet('remote-rln-node', () => {});
+   await expect(unknownGateway.createRgbReceiveInvoice(USDM, 100000000)).rejects.toThrow(
+     PaymentValidationError,
+   );
+   expect(unknownAssetClient.createRgbReceiveInvoice).not.toHaveBeenCalled();
+
+   // Missing proxy endpoint is a definitive pre-submit failure.
+   const { gateway: noProxyGateway } = gatewayWith(fakeClient(), {
+     loadRgbProxyEndpoint: async () => '',
+   });
+   await noProxyGateway.openWallet('remote-rln-node', () => {});
+   await expect(noProxyGateway.createRgbReceiveInvoice(USDM, 100000000)).rejects.toThrow(
+     PaymentValidationError,
+   );
+ });

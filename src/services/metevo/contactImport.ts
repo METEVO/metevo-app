@@ -27,7 +27,12 @@ export interface ContactImportReview extends QueuedContact {
   /** On a duplicate: phone or email in the link that differ from the saved
    * ones. Offered as an update; the local name never changes by itself. */
   detailUpdate: ContactDetails | null;
+  /** Which saved detail the link repeats. It proves only that the sender
+   * knows that detail, never that the node belongs to the person. */
+  pendingMatch: PendingMatch | null;
 }
+
+export type PendingMatch = 'phone' | 'email' | 'phone-and-email';
 
 export interface ContactImportSnapshot {
   active: ContactImportReview | null;
@@ -62,6 +67,12 @@ function changedDetails(saved: ContactDetails, contact: SharedContact): ContactD
 
 /** Stages where the link still waits for the user's decision. */
 const UNDECIDED_STAGES: readonly ContactImportStage[] = ['loading', 'review', 'saving', 'load-error'];
+
+function describePendingMatch(entry: PendingContact, contact: SharedContact): PendingMatch {
+  const phone = contact.phone !== undefined && entry.phone === contact.phone;
+  const email = contact.email !== undefined && entry.email === contact.email;
+  return phone && email ? 'phone-and-email' : phone ? 'phone' : 'email';
+}
 
 function sharedDetails(contact: SharedContact): ContactDetails {
   return {
@@ -154,6 +165,7 @@ export class ContactImportController {
       existingName: null,
       pendingName: null,
       detailUpdate: null,
+      pendingMatch: null,
       stage: entry.contact === null ? 'invalid' : 'loading',
     });
     if (entry.contact !== null) void this.prepare(entry.id);
@@ -189,6 +201,7 @@ export class ContactImportController {
         existingName: existing?.name ?? null,
         pendingName: pending?.name ?? null,
         detailUpdate,
+        pendingMatch: pending ? describePendingMatch(pending, active.contact) : null,
         error: conflict,
       });
     } catch {

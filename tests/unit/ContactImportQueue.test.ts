@@ -62,4 +62,22 @@ describe('saved import queue', () => {
     await flush();
     expect(storage.save).toHaveBeenLastCalledWith([OTHER, LINK]);
   });
+
+  test('a failed restore read leaves the saved links untouched', async () => {
+    await saveImportLinks([LINK]);
+    const imports = controller();
+    const events: string[] = [];
+    const storage = {
+      read: jest.fn(async (): Promise<string[]> => { throw new Error('keystore busy'); }),
+      save: jest.fn(saveImportLinks),
+    };
+    const stop = keepImportQueue(imports, (event) => { events.push(event); }, storage);
+    await flush();
+    expect(events).toEqual(['import:restore-failed']);
+    imports.enqueue(OTHER);
+    await flush();
+    expect(storage.save).not.toHaveBeenCalled();
+    expect(JSON.parse(mockStore.get('metevo.contacts.importQueue')!)).toEqual([LINK]);
+    stop();
+  });
 });

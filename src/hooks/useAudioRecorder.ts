@@ -50,7 +50,9 @@ export interface UseAudioRecorderValue {
    * and prepare all done) — the voice turn awaits it before trusting the
    * recording state. */
   start: () => Promise<void>;
-  stop: () => void;
+  /** Resolves true when a clip will reach onComplete (the recording was
+   * running or is already stopping), false when the recorder was idle. */
+  stop: () => Promise<boolean>;
 }
 
 /**
@@ -205,8 +207,15 @@ export function useAudioRecorder(
 
   const start = useCallback(() => startRecording(), [startRecording]);
 
-  const stop = useCallback(() => {
+  const stop = useCallback(async () => {
+    if (stoppingRef.current) {
+      return true;
+    }
+    if (phaseRef.current !== 'recording') {
+      return false;
+    }
     void stopRecording();
+    return true;
   }, [stopRecording]);
 
   const isRecording = useCallback(() => phaseRef.current === 'recording', []);

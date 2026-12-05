@@ -3,9 +3,10 @@ import { BackHandler, Text, TextInput, View } from 'react-native';
 
 import { useTheme, useThemedStyles, type MetevoTheme } from '../../design/ThemeContext';
 import { useContactImport } from '../../hooks/useContactImport';
+import { CHECK_WORDS_IMPORT_ADVICE } from '../../services/metevo/contactCheckWords';
 import { MAX_CONTACT_NAME_CHARACTERS } from '../../services/metevo/contactLink';
 import { speakEnglish } from '../../utils/speaker';
-import { replyForContactImport } from '../../voice/replies';
+import { pendingMatchCaption, replyForContactImport } from '../../voice/replies';
 import { useAttentionSignal } from '../AttentionSignal';
 import { layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
@@ -54,7 +55,7 @@ export function ImportContactCard({ onClearIntent }: IntentCardProps) {
       <Text style={theme.typography.title} accessibilityRole="header">{title}</Text>
       <Text style={theme.typography.body} accessibilityLiveRegion="polite">{message}</Text>
       {active.contact !== null && active.stage === 'review' && (
-        <ContactCheckWords nodePubkey={active.contact.nodePubkey} />
+        <ContactCheckWords nodePubkey={active.contact.nodePubkey} showHint={false} />
       )}
       {active.stage === 'review' && (
         <TextInput
@@ -90,7 +91,7 @@ export function ImportContactCard({ onClearIntent }: IntentCardProps) {
         <ContactDetailLines phone={active.detailUpdate?.phone} email={active.detailUpdate?.email} />
       )}
       {active.stage === 'review' && active.pendingName !== null && (
-        <Text style={theme.typography.caption}>This completes {active.pendingName}, who you asked for a contact.</Text>
+        <Text style={theme.typography.caption}>{pendingMatchCaption(active.pendingName, active.pendingMatch)}</Text>
       )}
       {active.contact !== null && (
         <Text style={theme.typography.caption} selectable accessibilityLabel={`Node public key ${active.contact.nodePubkey}`}>
@@ -98,9 +99,7 @@ export function ImportContactCard({ onClearIntent }: IntentCardProps) {
         </Text>
       )}
       {active.stage === 'review' && (
-        <Text style={theme.typography.caption}>
-          The name does not prove who sent it. Ask them to read the check words on their phone: they must be the same.
-        </Text>
+        <Text style={theme.typography.caption}>{CHECK_WORDS_IMPORT_ADVICE}</Text>
       )}
     </View>
   );

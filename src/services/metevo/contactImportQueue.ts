@@ -45,8 +45,10 @@ interface ImportQueueStorage {
 const secureStorage: ImportQueueStorage = { read: readSavedImportLinks, save: saveImportLinks };
 
 /** Restores saved links into the controller, then mirrors every change of the
- * undecided links to storage. Saving starts only after the restore, so an
- * early deep link cannot wipe links saved by the previous session. */
+ * undecided links to storage. Saving starts only after a successful restore,
+ * so neither an early deep link nor a failed read can overwrite the links
+ * saved by the previous session; after a failed read nothing is written for
+ * the rest of the session and the stored copy stays as it was. */
 export function keepImportQueue(
   controller: Pick<ContactImportController, 'enqueue' | 'subscribe' | 'undecidedLinks'>,
   log: (event: ContactEvent) => void = () => undefined,
@@ -54,9 +56,10 @@ export function keepImportQueue(
 ): () => void {
   let active = true;
   let restored = false;
+  let restoreFailed = false;
   let lastSaved: string | null = null;
   const persist = () => {
-    if (!active || !restored) return;
+    if (!active || !restored || restoreFailed) return;
     const links = controller.undecidedLinks();
     const serialized = JSON.stringify(links);
     if (serialized === lastSaved) return;
@@ -72,7 +75,10 @@ export function keepImportQueue(
       if (!active) return;
       links.forEach((link) => { if (controller.enqueue(link)) log('import:restored'); });
     })
-    .catch(() => undefined)
+    .catch(() => {
+      restoreFailed = true;
+      log('import:restore-failed');
+    })
     .finally(() => {
       restored = true;
       persist();

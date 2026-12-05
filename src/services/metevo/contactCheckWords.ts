@@ -11,6 +11,13 @@ import { isValidNodePubkey } from './contacts';
  * whole compressed key, keeping 6 x 8 = 48 bits: grinding a key to match
  * them is not cheap. Never relay them by voice call or NFC.
  */
+/** At 48 bits the words are a trust anchor only when both screens are
+ * compared side by side; words that travel by call or message can be ground. */
+export const CHECK_WORDS_IN_PERSON_HINT = 'Compare them in person, never over a call or a message.';
+
+export const CHECK_WORDS_IMPORT_ADVICE =
+  'The name does not prove who sent it. Meet in person and compare these check words with the ones on their phone: they must be the same. Never read them over a call or a message.';
+
 const CHECK_WORDS: readonly string[] = [
   'apple', 'arrow', 'bag', 'ball', 'banana', 'bank', 'basket', 'bath', 'beach', 'bean', 'bear',
   'bed', 'bee', 'bell', 'belt', 'bench', 'bike', 'bird', 'boat', 'bone', 'book', 'boot', 'bottle',
