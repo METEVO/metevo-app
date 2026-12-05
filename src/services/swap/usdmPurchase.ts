@@ -29,6 +29,19 @@ export interface PurchaseOrder {
   submittedHash?: string;
   executedSats?: number;
   executedUsdAmount?: number;
+  /** Local transfer ids that existed before paying: delivery must be a newer transfer. */
+  transfersBefore?: string[];
+}
+/** The one audit record of a purchase: what was approved and what was executed. */
+export interface PurchaseAudit {
+  paymentHash: string;
+  stage: PurchaseStage;
+  approvedAt: number;
+  updatedAt: number;
+  quotedSats: number;
+  quotedUsdAmount: number;
+  executedSats: number | null;
+  executedUsdAmount: number | null;
 }
 export interface PurchaseStore {
   load(): Promise<PurchaseOrder[]>;
@@ -41,7 +54,11 @@ export interface UsdmPurchasePorts {
   payInvoice(invoice: string): Promise<{ paymentHash: string | null }>;
   checkPayment(hash: string): Promise<PaymentNetworkStatus>;
   createRgbReceiveInvoice(assetId: string, amount: number): Promise<{ invoice: string; recipientId: string }>;
-  verifyDelivery(recipientId: string, assetId: string, amount: number): Promise<boolean>;
+  /** Ids of the local transfers that exist right now. */
+  listTransferIds(): Promise<string[]>;
+  verifyDelivery(recipientId: string, assetId: string, amount: number, transfersBefore: readonly string[]): Promise<boolean>;
+  /** Journals a delivered purchase for History and Spending; failures never undo delivery. */
+  recordDelivered?(order: PurchaseOrder): Promise<void>;
   onStage?(stage: PurchaseStage): void;
   now(): number;
   sleep(ms: number): Promise<void>;
@@ -76,7 +93,8 @@ export function validOrder(value: unknown): value is PurchaseOrder {
   return !!o.quote && validQuote(o.quote) && Object.hasOwn(rank, o.stage) &&
     typeof o.rgbInvoice === 'string' && !!o.rgbInvoice && typeof o.recipientId === 'string' && !!o.recipientId &&
     Number.isSafeInteger(o.approvedAt) && Number.isSafeInteger(o.updatedAt) &&
-    (o.submittedHash === undefined || hashPattern.test(o.submittedHash));
+    (o.submittedHash === undefined || hashPattern.test(o.submittedHash)) &&
+    (o.transfersBefore === undefined || (Array.isArray(o.transfersBefore) && o.transfersBefore.every((id) => typeof id === 'string')));
 }
 
 /** One shared ledger per wallet. A durable transition precedes each external effect. */
@@ -99,6 +117,15 @@ export class UsdmPurchaseLedger {
     return [...this.orders!.values()].map((o) => structuredCopy(o));
   }
   async get(hash: string): Promise<PurchaseOrder | undefined> { return (await this.list()).find((o) => o.quote.paymentHash === hash); }
+  async audit(hash: string): Promise<PurchaseAudit | undefined> {
+    const order = await this.get(hash);
+    if (!order) return undefined;
+    return {
+      paymentHash: order.quote.paymentHash, stage: order.stage, approvedAt: order.approvedAt, updatedAt: order.updatedAt,
+      quotedSats: order.quote.sats, quotedUsdAmount: order.quote.usdAmount,
+      executedSats: order.executedSats ?? null, executedUsdAmount: order.executedUsdAmount ?? null,
+    };
+  }
   save(order: PurchaseOrder): Promise<void> {
     const operation = this.writes.then(async () => {
       await this.initialize();
@@ -155,10 +182,11 @@ export function completeUsdmPurchase(ports: UsdmPurchasePorts, ledger: UsdmPurch
       if (!decoded || decoded.paymentHash?.toLowerCase() !== quote.paymentHash || decoded.amountMsat !== quote.sats * 1000 || decoded.assetId !== null) return { status: 'invoice-mismatch' };
       if (!order) {
         // Failure to create a destination must happen while the sats are still here.
+        const transfersBefore = await ports.listTransferIds();
         const receive = await ports.createRgbReceiveInvoice(quote.assetId, quote.assetAmount);
         if (!receive.invoice || !receive.recipientId) throw new Error('RGB receive invoice unavailable');
         order = { quote: structuredCopy(quote), rgbInvoice: receive.invoice, recipientId: receive.recipientId,
-          stage: 'prepared', approvedAt: ports.now(), updatedAt: ports.now() };
+          stage: 'prepared', approvedAt: ports.now(), updatedAt: ports.now(), transfersBefore };
         await ledger.save(order);
       }
       if (ports.now() >= quote.expiresAt) { if (order) await advance('failed'); return { status: 'quote-expired' }; }
@@ -216,9 +244,11 @@ export function completeUsdmPurchase(ports: UsdmPurchasePorts, ledger: UsdmPurch
     }
     // The LSP's acknowledgement is not local settlement. Match this receive identity.
     let received = false;
-    try { received = await ports.verifyDelivery(order!.recipientId, quote.assetId, quote.assetAmount); } catch { /* Retry local verification later. */ }
+    try { received = await ports.verifyDelivery(order!.recipientId, quote.assetId, quote.assetAmount, order!.transfersBefore ?? []); } catch { /* Retry local verification later. */ }
     if (!received) return { status: 'receiving' };
     await advance('delivered');
+    // Delivered is terminal, so this runs once per purchase.
+    try { await ports.recordDelivered?.(order!); } catch { /* History is best effort; the order is already delivered. */ }
     return { status: 'delivered', assetAmount: quote.assetAmount };
   });
 }

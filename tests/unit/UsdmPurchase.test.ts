@@ -18,7 +18,9 @@ function setup() {
     checkPayment: jest.fn(async () => 'settled' as const),
     createRgbReceiveInvoice: jest.fn(async () => ({ invoice: 'rgb:receive', recipientId: 'utxob:receiver' })),
     claim: jest.fn(async () => ({ paymentHash: hash, assetId: quote.assetId, assetAmount: quote.assetAmount, status: 'delivered' })),
-    verifyDelivery: jest.fn(async () => true),
+    listTransferIds: jest.fn(async () => ['old-transfer']),
+    verifyDelivery: jest.fn(async (..._args: unknown[]) => true),
+    recordDelivered: jest.fn(async (_order: PurchaseOrder) => undefined),
     now: () => now,
     sleep: async (ms: number) => { now += ms; },
   };
@@ -131,4 +133,42 @@ test('missing decoding support never submits', async () => {
   const s = setup(); s.ports.decodeInvoice.mockResolvedValueOnce(null as never);
   await expect(s.complete()).resolves.toEqual({ status: 'invoice-mismatch' });
   expect(s.ports.payInvoice).not.toHaveBeenCalled();
+});
+test('the audit record reads back what was approved and what was executed', async () => {
+  const s = setup();
+  expect(await s.ledger.audit(hash)).toBeUndefined();
+  await s.complete();
+  await expect(s.ledger.audit(hash)).resolves.toEqual({
+    paymentHash: hash, stage: 'delivered', approvedAt: 1000, updatedAt: expect.any(Number),
+    quotedSats: 1000, quotedUsdAmount: 1, executedSats: 1000, executedUsdAmount: 1,
+  });
+});
+test('delivery must be a transfer that did not exist before paying', async () => {
+  const s = setup();
+  await s.complete();
+  expect(s.ports.listTransferIds.mock.invocationCallOrder[0]).toBeLessThan(s.ports.payInvoice.mock.invocationCallOrder[0]);
+  expect((await s.ledger.get(hash))?.transfersBefore).toEqual(['old-transfer']);
+  expect(s.ports.verifyDelivery).toHaveBeenCalledWith('utxob:receiver', quote.assetId, quote.assetAmount, ['old-transfer']);
+});
+test('a failed transfer listing stops before paying', async () => {
+  const s = setup(); s.ports.listTransferIds.mockRejectedValueOnce(new Error('node busy'));
+  await expect(s.complete()).rejects.toThrow(); expect(s.ports.payInvoice).not.toHaveBeenCalled();
+});
+test('a delivered purchase is journalled exactly once', async () => {
+  const s = setup();
+  await s.complete(); await s.complete();
+  await completeUsdmPurchase(s.ports, new UsdmPurchaseLedger(s.store), quote, timing);
+  expect(s.ports.recordDelivered).toHaveBeenCalledTimes(1);
+  expect(s.ports.recordDelivered).toHaveBeenCalledWith(expect.objectContaining({ stage: 'delivered', quote }));
+});
+test('a journal failure never undoes the delivery', async () => {
+  const s = setup(); s.ports.recordDelivered.mockRejectedValueOnce(new Error('disk full'));
+  await expect(s.complete()).resolves.toEqual({ status: 'delivered', assetAmount: quote.assetAmount });
+  expect((await s.ledger.get(hash))?.stage).toBe('delivered');
+});
+test('orders saved before the transfer baseline existed still load', async () => {
+  const s = setup();
+  await s.ledger.save({ quote, rgbInvoice: 'rgb:receive', recipientId: 'utxob:receiver', stage: 'receiving', approvedAt: 1, updatedAt: 1 });
+  await completeUsdmPurchase(s.ports, new UsdmPurchaseLedger(s.store), quote, timing);
+  expect(s.ports.verifyDelivery).toHaveBeenCalledWith('utxob:receiver', quote.assetId, quote.assetAmount, []);
 });

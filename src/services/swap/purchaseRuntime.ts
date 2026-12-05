@@ -2,6 +2,7 @@ import type { WalletSession } from '../../hooks/useWalletSession';
 import { ENV } from '../../config/env';
 import { PaymentValidationError } from '../metevo/paymentGuard';
 import { PRE_SUBMIT_REJECTION_NAMES, RlnApiError } from '../metevo/rlnRestClient';
+import { recordSettledPayment } from '../metevo/paymentJournal';
 import { loadRelayClient } from '../metevo/relayClient';
 import { purchaseLedgerFor } from './purchaseStore';
 import { completeUsdmPurchase, UsdmPurchasePorts } from './usdmPurchase';
@@ -33,12 +34,17 @@ export function purchaseRuntime(session: () => WalletSession, nodePubkey: string
     },
     checkPayment: (hash) => wallet().checkPayment(hash),
     createRgbReceiveInvoice: (asset, amount) => wallet().createRgbReceiveInvoice(asset, amount),
-    async verifyDelivery(recipientId, assetId, amount) {
+    listTransferIds: async () => (await wallet().refreshTransfers()).map((t) => t.transferId),
+    async verifyDelivery(recipientId, assetId, amount, transfersBefore) {
       const current = wallet();
       if (current.wallet?.usdmAssetId !== assetId) return false;
       const transfers = await current.refreshTransfers();
-      return transfers.some((t) => t.recipientId === recipientId && t.status.toLowerCase() === 'settled' && t.amount === amount && /receive/i.test(t.kind));
+      return transfers.some((t) => !transfersBefore.includes(t.transferId) && t.recipientId === recipientId &&
+        t.status.toLowerCase() === 'settled' && t.amount === amount && /receive/i.test(t.kind));
     },
+    recordDelivered: (order) => recordSettledPayment({
+      direction: 'received', amountUsdm: order.quote.usdAmount, counterparty: 'USDm purchase', channel: 'remote', demo: false,
+    }),
     now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   };
   return { ledger, ports };
