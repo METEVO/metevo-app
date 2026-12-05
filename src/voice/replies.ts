@@ -1,4 +1,5 @@
 import { IntentId } from '../types/intents';
+import type { ContactImportReview, PendingMatch } from '../services/metevo/contactImport';
 
 /**
  * Spoken replies (design phase 5). Replies are templates keyed by the
@@ -18,6 +19,7 @@ const REPLY_TEMPLATES: Record<IntentId, string> = {
   profile: 'Opening your profile.',
   'invoice-request': 'Opening the invoice request.',
   swap: 'Opening Buy USDm. Review the quote and confirm before paying.',
+  'import-contact': 'Opening the shared contact. Review it before adding.',
 };
 
 const NOT_UNDERSTOOD = 'I did not understand. Please say it again, or type it.';
@@ -55,6 +57,40 @@ export function replyForShortPress(): string {
 /** The spoken reply when the voice pipeline itself failed. */
 export function replyForError(error: string): string {
   return sanitizeForSpeech(error);
+}
+
+const PENDING_MATCH_WORDS: Record<PendingMatch, string> = {
+  phone: 'phone number',
+  email: 'email',
+  'phone-and-email': 'phone number and email',
+};
+
+/** Card caption for a link that completes a pending contact: a matching
+ * phone or email shows only that the sender knows it. */
+export function pendingMatchCaption(pendingName: string, match: PendingMatch | null): string {
+  const detail = PENDING_MATCH_WORDS[match ?? 'phone-and-email'];
+  return `This link carries the ${detail} you saved for ${pendingName}. That does not prove it comes from ${pendingName}: check with them in person before you pay.`;
+}
+
+/** Same short sentence on screen and through the Home system voice.
+ * Editing a draft does not read every keystroke or the public key. */
+export function replyForContactImport(review: ContactImportReview): string {
+  let message: string;
+  switch (review.stage) {
+    case 'loading': message = 'Checking your contacts…'; break;
+    case 'saving': message = 'Saving the contact…'; break;
+    case 'saved': message = `${review.name} was added to your contacts.`; break;
+    case 'duplicate': message = review.error ?? (review.detailUpdate !== null
+      ? `${review.existingName} is already saved. This link has a new phone or email. Update it?`
+      : `This node is already saved as ${review.existingName}. No changes were made.`); break;
+    case 'updated': message = `${review.existingName} was updated with the new phone or email.`; break;
+    case 'invalid': message = review.error ?? 'This contact link is invalid.'; break;
+    case 'load-error': message = review.error ?? 'Your contacts could not be loaded. Try again.'; break;
+    case 'review': message = review.error ?? (review.pendingName !== null
+      ? `A METEVO contact arrived with the ${PENDING_MATCH_WORDS[review.pendingMatch ?? 'phone-and-email']} you saved for ${review.pendingName}. It does not prove it comes from them. Would you like to add it?`
+      : `Would you like to add ${review.contact?.name ?? 'this person'} to your contacts?`); break;
+  }
+  return sanitizeForSpeech(message);
 }
 
 /** Number formatting for speech: digits with grouping; the system TTS

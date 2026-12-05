@@ -15,9 +15,13 @@ import { useTheme, useThemedStyles, type MetevoTheme } from '../design/ThemeCont
 import { designFrameWidth } from '../design/theme';
 import { InvoiceInboxProvider, useInvoiceInbox } from '../hooks/useInvoiceInbox';
 import { useIntents } from '../hooks/useIntents';
+import { useContactImport } from '../hooks/useContactImport';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
 import { WalletSession, useWalletSession } from '../hooks/useWalletSession';
+import { pickHomePanel } from '../utils/homePanel';
+import { formatSats, formatUsdmBalance, usdmBaseUnitsToUsd } from '../utils/balanceFormat';
 import { archiveRecording } from '../utils/recordingArchive';
+import { pendingHomeEvent } from '../utils/pendingHomeEvent';
 
 /**
  * Main (only) screen. The app opens straight into the connected home shell:
@@ -48,8 +52,8 @@ export function HomeScreen() {
  * The connected home shell of the design (HOME-01): profile and audio
  * chips, the wallet state row, the balance box, the fixed task card and
  * the microphone anchored below it. The card holds the idle menu or the
- * active intent panel; the offline and connection states replace it with
- * the design's attention card.
+ * active intent panel; the offline and connection states replace the idle
+ * menu with the design's attention card, never an open card.
  *
  * A finished recording goes through the on-device QVAC voice agent
  * (Whisper -> Qwen instruction -> intent mapping) and lands as a card with
@@ -60,21 +64,8 @@ function HomeShell({ session }: { session: WalletSession }) {
   const styles = useThemedStyles(makeStyles);
   const { intent, payload, simulateIntent } = useIntents(null);
   const inbox = useInvoiceInbox();
+  const { controller: contactImports, active: contactImport, pendingCount } = useContactImport();
   const openedRequestRef = useRef<string | null>(null);
-
-  // A relayed invoice request opens its card on its own, but never replaces
-  // a card the user is already working in.
-  useEffect(() => {
-    const pending = inbox.pending;
-    if (pending === null || openedRequestRef.current === pending.requestId) {
-      return;
-    }
-    if (intent !== null && intent !== 'invoice-request') {
-      return;
-    }
-    openedRequestRef.current = pending.requestId;
-    simulateIntent('invoice-request', pending);
-  }, [inbox.pending, intent, simulateIntent]);
 
   // Debug support: copy each finished recording into the user-chosen
   // archive folder (SAF) so it is retrievable outside the app sandbox.
@@ -99,10 +90,7 @@ function HomeShell({ session }: { session: WalletSession }) {
           return null;
         }
         return {
-          usdm:
-            session.wallet.balanceUsdmBaseUnits === null
-              ? null
-              : session.wallet.balanceUsdmBaseUnits / 10 ** USDM_PRECISION_DIGITS,
+          usdm: usdmBaseUnitsToUsd(session.wallet.balanceUsdmBaseUnits),
           sats: session.wallet.btcSpendableSat,
         };
       },
@@ -123,6 +111,27 @@ function HomeShell({ session }: { session: WalletSession }) {
   const connecting = session.connecting || (walletOpen ? false : !nodeOffline && session.errorMessage === null);
   const { refreshWallet } = session;
 
+  // One arbiter for incoming invoice requests and shared contacts. Neither
+  // an external link nor an inbox poll may replace an active task.
+  const walletReady = !connecting && !nodeOffline && !channelProvisioning && session.errorMessage === null;
+  useEffect(() => {
+    const pending = inbox.pending;
+    const next = pendingHomeEvent({
+      walletReady,
+      cardBusy: intent !== null,
+      invoiceCardOpen: intent === 'invoice-request',
+      voiceBusy: voice.phase !== 'idle',
+      hasInvoice: pending !== null && openedRequestRef.current !== pending.requestId,
+      hasContact: contactImport !== null || pendingCount > 0,
+    });
+    if (next === 'invoice-request' && pending !== null) {
+      openedRequestRef.current = pending.requestId;
+      simulateIntent(next, pending);
+    } else if (next === 'import-contact' && contactImports.openNext(true)) {
+      simulateIntent(next);
+    }
+  }, [walletReady, intent, voice.phase, inbox.pending, contactImport, pendingCount, contactImports, simulateIntent]);
+
   useEffect(() => {
     if (!walletOpen) {
       return undefined;
@@ -134,11 +143,26 @@ function HomeShell({ session }: { session: WalletSession }) {
     return () => clearInterval(refreshTimer);
   }, [walletOpen, channelProvisioning, refreshWallet]);
 
+  const panel = pickHomePanel({
+    walletOpen,
+    taskOpen: intent !== null,
+    nodeOffline,
+    errorMessage: session.errorMessage,
+    connecting,
+    channelProvisioning,
+  });
+
   const connection = !walletOpen
     ? 'closed'
     : nodeOffline
       ? 'offline'
       : 'connected';
+  const queuedContactsNote =
+    pendingCount > 0
+      ? pendingCount === 1
+        ? '1 shared contact is waiting until the wallet connects.'
+        : `${pendingCount} shared contacts are waiting until the wallet connects.`
+      : null;
 
   return (
     <View style={styles.shell}>
@@ -149,13 +173,38 @@ function HomeShell({ session }: { session: WalletSession }) {
         sats={formatSats(session.wallet?.btcSpendableSat ?? null)}
       />
 
-      {nodeOffline ? (
+      {intent !== null ? (
+        <>
+          {nodeOffline && (
+            <View style={styles.offlineBanner}>
+              <Text accessibilityLiveRegion="polite" style={styles.offlineNotice}>
+                Wallet offline. This task stays open.
+              </Text>
+              <ActionButton
+                label="Reconnect"
+                variant="outlined"
+                attention
+                onPress={() => void session.openWallet()}
+              />
+            </View>
+          )}
+          <DynamicFrame
+            intent={intent}
+            onClearIntent={() => simulateIntent(null)}
+            onSelectIntent={(next) => simulateIntent(next)}
+            payload={payload}
+          />
+        </>
+      ) : panel === 'offline' ? (
         <TaskPanel variant="attention">
           <View style={styles.statusPanel}>
             <View style={styles.statusCopy}>
               <Text style={styles.statusTitle}>{'Wallet unavailable'}</Text>
               <Text style={styles.statusBody}>No payment was submitted.</Text>
               <Text style={styles.statusBody}>Reconnect to continue.</Text>
+              {queuedContactsNote !== null && (
+                <Text style={styles.statusBody}>{queuedContactsNote}</Text>
+              )}
             </View>
             <ActionButton
               label="Reconnect"
@@ -165,12 +214,15 @@ function HomeShell({ session }: { session: WalletSession }) {
             />
           </View>
         </TaskPanel>
-      ) : session.errorMessage !== null ? (
+      ) : panel === 'error' ? (
         <TaskPanel variant="attention">
           <View style={styles.statusPanel}>
             <View style={styles.statusCopy}>
               <Text style={styles.statusTitle}>{'The wallet did not connect'}</Text>
               <Text style={styles.statusBody}>{session.errorMessage}</Text>
+              {queuedContactsNote !== null && (
+                <Text style={styles.statusBody}>{queuedContactsNote}</Text>
+              )}
             </View>
             <ActionButton
               label="Try again"
@@ -179,7 +231,7 @@ function HomeShell({ session }: { session: WalletSession }) {
             />
           </View>
         </TaskPanel>
-      ) : connecting ? (
+      ) : panel === 'connecting' ? (
         <TaskPanel>
           <View style={styles.statusCopy}>
             <Text style={styles.panelTitle}>{'Connecting to your wallet node…'}</Text>
@@ -188,7 +240,7 @@ function HomeShell({ session }: { session: WalletSession }) {
             </Text>
           </View>
         </TaskPanel>
-      ) : channelProvisioning ? (
+      ) : panel === 'provisioning' ? (
         <TaskPanel>
           <View style={styles.statusCopy}>
             <Text style={styles.panelTitle}>{'Opening your USDm channel…'}</Text>
@@ -242,24 +294,6 @@ function HomeShell({ session }: { session: WalletSession }) {
 /** Background poll cadence while the LSP provisions the USDm channel. */
 const CHANNEL_REFRESH_INTERVAL_MS = 5_000;
 
-const USDM_PRECISION_DIGITS = 8;
-
-/** Formats the wallet's USDm base units as the design's "20.00 USDm". */
-function formatUsdmBalance(baseUnits: number | null): string {
-  if (baseUnits === null) {
-    return '— USDm';
-  }
-  return `${(baseUnits / 10 ** USDM_PRECISION_DIGITS).toFixed(2)} USDm`;
-}
-
-function formatSats(sats: number | null): string {
-  if (sats === null) {
-    return '— sats';
-  }
-  // Fixed grouping: the reference design shows 99,678,917 regardless of locale.
-  return `${sats.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')} sats`;
-}
-
 const makeStyles = (theme: MetevoTheme) => ({
   shell: {
     flex: 1,
@@ -294,6 +328,13 @@ const makeStyles = (theme: MetevoTheme) => ({
     color: theme.voiceStates.attention.ink,
   },
   statusBody: theme.typography.body,
+  offlineBanner: {
+    gap: layout.rowGap / 2,
+  },
+  offlineNotice: {
+    ...theme.typography.caption,
+    color: theme.voiceStates.attention.ink,
+  },
   voiceRegion: {
     gap: layout.rowGap,
     alignItems: 'center' as const,

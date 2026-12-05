@@ -40,6 +40,8 @@ export interface TransferWatchOptions {
   timeoutMs: number;
   /** Watch exactly this transfer id (payer path). */
   transferId?: string;
+  /** Without a transferId, a new transfer is watched only when it matches. */
+  matches?: (entry: TransferInfo) => boolean;
   /** Cooperative cancellation; checked between polls (React unmount). */
   shouldStop?: () => boolean;
   /** Injected clock for deterministic tests. */
@@ -59,6 +61,17 @@ export function mapTransferStatus(rawStatus: string): TransferWatchStatus {
     return 'failed';
   }
   return 'pending';
+}
+
+/** Matches an incoming RGB transfer (rgb-lib ReceiveBlind / ReceiveWitness)
+ * of exactly the requested amount, so an unrelated transfer cannot settle a
+ * receive request. */
+export function isReceiveOfAmount(
+  amountBaseUnits: number,
+): (entry: TransferInfo) => boolean {
+  return (entry) =>
+    entry.kind.toLowerCase().startsWith('receive') &&
+    entry.amount === amountBaseUnits;
 }
 
 function defaultNow(): number {
@@ -126,7 +139,8 @@ export async function watchTransfersToTerminal(
       (entry) =>
         options.transferId !== undefined
           ? entry.transferId === options.transferId
-          : !baseline.has(entry.transferId),
+          : !baseline.has(entry.transferId) &&
+            (options.matches?.(entry) ?? true),
     );
     if (watched !== undefined) {
       lastWatched = watched;
