@@ -253,7 +253,14 @@ describe('contact import lifecycle', () => {
 });
 
 describe('Home incoming-event arbitration', () => {
-  const ready = { walletReady: true, cardBusy: false, voiceBusy: false, hasInvoice: false, hasContact: true };
+  const ready = {
+    walletReady: true,
+    cardBusy: false,
+    invoiceCardOpen: false,
+    voiceBusy: false,
+    hasInvoice: false,
+    hasContact: true,
+  };
   test.each(['wallet', 'card', 'voice'])('defers an import while %s is unavailable or busy', (reason) => {
     const state = { ...ready, walletReady: reason !== 'wallet', cardBusy: reason === 'card', voiceBusy: reason === 'voice' };
     expect(pendingHomeEvent(state)).toBeNull();
@@ -263,6 +270,13 @@ describe('Home incoming-event arbitration', () => {
     expect(pendingHomeEvent({ ...ready, hasInvoice: true, cardBusy: true })).toBeNull();
     expect(pendingHomeEvent(ready)).toBe('import-contact');
     expect(pendingHomeEvent({ ...ready, hasContact: false })).toBeNull();
+  });
+  test('a newer invoice request replaces an open invoice-request card', () => {
+    const invoiceCardOpen = { ...ready, cardBusy: true, invoiceCardOpen: true };
+    expect(pendingHomeEvent({ ...invoiceCardOpen, hasInvoice: true })).toBe('invoice-request');
+    expect(pendingHomeEvent(invoiceCardOpen)).toBeNull();
+    expect(pendingHomeEvent({ ...invoiceCardOpen, hasInvoice: true, voiceBusy: true })).toBeNull();
+    expect(pendingHomeEvent({ ...invoiceCardOpen, hasInvoice: true, walletReady: false })).toBeNull();
   });
 });
 

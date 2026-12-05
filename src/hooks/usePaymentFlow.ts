@@ -20,6 +20,8 @@ import {
   type PaymentMessageContext,
 } from '../services/metevo/paymentMessages';
 import { playTacton } from '../services/metevo/tacton';
+import { canCancelPaymentStage } from '../utils/backActionStack';
+import { safeWatchPayment } from '../utils/homePanel';
 import { announceForAccessibility, speakEnglish } from '../utils/speaker';
 import { useTransferWatcher } from './useTransferWatcher';
 import { useWalletSession } from './useWalletSession';
@@ -80,6 +82,19 @@ async function resolveRecipientPubkey(recipient: string): Promise<string | null>
   return contact.nodePubkey;
 }
 
+/** Every path that learns a send settled journals it the same way; a
+ * journal write failure never changes what the screen shows. */
+function journalSettledSend(proposal: PaymentFlowProposal, hash: string, walletKey: string): void {
+  void recordSettledPayment({
+    paymentKey: `${ENV.EXPO_PUBLIC_WALLET_MODE}:${walletKey}:sent:${hash.toLowerCase()}`,
+    direction: 'sent',
+    amountUsdm: proposal.amount,
+    counterparty: proposal.recipient,
+    channel: 'remote',
+    demo: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock',
+  });
+}
+
 export function usePaymentFlow() {
   const { submitPayment, checkPayment, wallet } = useWalletSession();
   const watcher = useTransferWatcher();
@@ -98,6 +113,9 @@ export function usePaymentFlow() {
   /** The submitted payment's hash: "Check status" asks about this payment
    * only, it never sends a new one. */
   const paymentHashRef = useRef<string | null>(null);
+  const checkingRef = useRef(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const paymentWalletRef = useRef('');
   /** Bumped by cancel: a request loop from an abandoned attempt stops and
    * never reopens an old proposal. */
   const requestRunRef = useRef(0);
@@ -254,15 +272,18 @@ export function usePaymentFlow() {
     if (proposal === null || stageRef.current !== 'review') {
       return;
     }
+    // Claim the authorizing stage before the first await so Back / cancel
+    // cannot unmount the card during the dynamic import or device-lock check
+    // while confirm() still proceeds to submitPayment().
+    enterStage('authorizing');
+    setNote(null);
     const { authenticateToAccessSecrets, hasDeviceLock } = await import(
       '../services/metevo/secure-store'
     );
-    setNote(null);
     // A device without any screen lock cannot show the prompt: the tap on
     // "Confirm payment" is the user's confirmation there.
     const deviceLocked = await hasDeviceLock().catch(() => true);
     if (deviceLocked) {
-      enterStage('authorizing');
       try {
         // Design payment.confirm: the biometric prompt names this exact
         // payment; DEVICE_CREDENTIAL is the enrolled fallback.
@@ -306,18 +327,13 @@ export function usePaymentFlow() {
       enterStage('unknown');
       return;
     }
+    paymentWalletRef.current = walletRef.current?.nodePubkey ?? 'unavailable';
     paymentHashRef.current = submitted.paymentHash;
     contextRef.current = { ...contextRef.current, canCheckStatus: true };
     enterStage('watching');
-    const result = await watcher.watchPayment(submitted.paymentHash);
+    const result = await safeWatchPayment(() => watcher.watchPayment(submitted.paymentHash!));
     if (result.status === 'settled') {
-      void recordSettledPayment({
-        direction: 'sent',
-        amountUsdm: proposal.amount,
-        counterparty: proposal.recipient,
-        channel: 'remote',
-        demo: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock',
-      });
+      journalSettledSend(proposal, submitted.paymentHash, paymentWalletRef.current);
       enterStage('settled');
     } else if (result.status === 'failed') {
       enterStage('failed');
@@ -329,26 +345,48 @@ export function usePaymentFlow() {
   /** Asks the node about the already-submitted payment; never resends. */
   const checkStatus = useCallback(async () => {
     const hash = paymentHashRef.current;
-    if (stageRef.current !== 'unknown' || hash === null) {
+    if (checkingRef.current || stageRef.current !== 'unknown' || hash === null) {
       return;
     }
+    checkingRef.current = true;
+    setCheckingStatus(true);
     setNote(null);
     try {
       const status = await checkPayment(hash);
-      if (status === 'settled' || status === 'failed') {
-        enterStage(status);
+      if (status === 'settled') {
+        if (proposal !== null) {
+          journalSettledSend(proposal, hash, paymentWalletRef.current);
+        } else {
+          console.warn('[metevo][journal] missing-proposal');
+        }
+        if (mountedRef.current && stageRef.current === 'unknown') {
+          enterStage('settled');
+        }
+        return;
+      }
+      if (status === 'failed') {
+        if (mountedRef.current && stageRef.current === 'unknown') {
+          enterStage('failed');
+        }
         return;
       }
     } catch {
       // The node is unreachable: the outcome is still unknown.
+    } finally {
+      checkingRef.current = false;
+      if (mountedRef.current) {
+        setCheckingStatus(false);
+      }
     }
-    setNote('Still not confirmed. Do not pay again. Check again in a minute.');
-  }, [checkPayment, enterStage]);
+    if (mountedRef.current && stageRef.current === 'unknown') {
+      setNote('Still not confirmed. Do not pay again. Check again in a minute.');
+    }
+  }, [checkPayment, enterStage, proposal]);
 
   const cancel = useCallback(() => {
-    if (stageRef.current === 'watching' || stageRef.current === 'submitting') {
-      // A submitted payment is never silently discarded; the watcher keeps
-      // running and its outcome still reports through the watcher phase.
+    if (!canCancelPaymentStage(stageRef.current)) {
+      // An authorizing or submitted payment is never silently discarded;
+      // the authorization or watcher keeps running to its outcome.
       return;
     }
     requestRunRef.current += 1;
@@ -368,8 +406,9 @@ export function usePaymentFlow() {
       confirm,
       cancel,
       checkStatus,
+      checkingStatus,
       canCheckStatus: stage === 'unknown' && paymentHashRef.current !== null,
     }),
-    [stage, proposal, note, balanceWarning, watcher, start, confirm, cancel, checkStatus],
+    [stage, proposal, note, balanceWarning, watcher, start, confirm, cancel, checkStatus, checkingStatus],
   );
 }

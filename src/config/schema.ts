@@ -176,6 +176,9 @@ const baseAppEnvSchema = z.object({
   EXPO_PUBLIC_DEMO_CONTACT_RELAY: boolFromEnv('false'),
 });
 
+/** Every public key the app reads; each needs a literal access in env.ts. */
+export const APP_ENV_KEYS = Object.keys(baseAppEnvSchema.shape);
+
 export const appEnvSchema = baseAppEnvSchema.superRefine((env, context) => {
   if (env.EXPO_PUBLIC_WALLET_MODE === 'remote' && env.EXPO_PUBLIC_RLN_NODE_URL === undefined) {
     context.addIssue({
