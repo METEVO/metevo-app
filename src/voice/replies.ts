@@ -18,6 +18,7 @@ const REPLY_TEMPLATES: Record<IntentId, string> = {
   contacts: 'Opening your contacts.',
   profile: 'Opening your profile.',
   'invoice-request': 'Opening the invoice request.',
+  swap: 'Opening Buy USDm. Review the quote and confirm before paying.',
   'import-contact': 'Opening the shared contact. Review it before adding.',
 };
 

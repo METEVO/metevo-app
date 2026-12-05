@@ -14,6 +14,7 @@ const INTENT_DESCRIPTIONS: Record<IntentId, string> = {
   profile: 'Show this wallet and its mode',
   'import-contact': 'Review and explicitly add a shared contact',
   'invoice-request': 'Answer an invoice request relayed by the LSP',
+  swap: 'Buy USDm with bitcoin (sats) through the LSP',
 };
 
 /**
