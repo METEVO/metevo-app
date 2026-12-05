@@ -63,6 +63,15 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// The Bare wallet bundle is generated, not committed. Pack it before Metro
+// reads `bare/wallet.bundle.js` (see bareGateway.ts).
+def bundleWalletWorklet = tasks.register('bundleWalletWorklet', Exec) {
+    workingDir projectRoot
+    commandLine 'npm', 'run', 'bundle:wallet'
+    outputs.upToDateWhen { false }
+}
+tasks.named('preBuild').configure { dependsOn bundleWalletWorklet }
+
 /**
  * Set this to true in release builds to optimize the app using [R8](https://developer.android.com/topic/performance/app-optimization/enable-app-optimization).
  */
@@ -114,6 +123,9 @@ android {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
             signingConfig signingConfigs.debug
+            if (findProperty('metevo.regtestDebuggable')?.toString()?.toBoolean()) {
+                debuggable true
+            }
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

@@ -8,14 +8,31 @@ export async function createMetevoWallet(mnemonic, config) {
     const manager = new WalletManagerRgbLightning(mnemonic, {
         network: config.network,
         dataDir: config.dataDir,
+        enableVirtualChannelsV0: config.enableVirtualChannelsV0 ?? true,
+        ...(config.virtualPeerPubkeys && config.virtualPeerPubkeys.length > 0
+            ? { virtualPeerPubkeys: config.virtualPeerPubkeys }
+            : {}),
         ldkPeerListeningPort: config.ldkPeerListeningPort,
         daemonListeningPort: config.daemonListeningPort,
         ...(config.lspBaseUrl ? { lspBaseUrl: config.lspBaseUrl } : {}),
         ...(config.lspBearerToken ? { lspBearerToken: config.lspBearerToken } : {}),
+        ...(config.vssUrl ? { vssUrl: config.vssUrl } : {}),
+        ...(config.vssAllowHttp === true ? { vssAllowHttp: true } : {}),
+        vssAllowEmptyRestore: config.vssAllowEmptyRestore ?? false,
     });
     const account = await manager.getAccount(0);
-    await account.unlock({
-        ldk_chain_sync: {
+    const resolvedIndexerUrl = config.indexerUrl.includes('://')
+        ? config.indexerUrl
+        : `http://${config.indexerUrl}`;
+    const useEsploraSync = resolvedIndexerUrl.startsWith('http://') || resolvedIndexerUrl.startsWith('https://');
+    const ldkChainSync = useEsploraSync
+        ? {
+            mode: 'TransactionSync',
+            config: {
+                indexer_url: resolvedIndexerUrl,
+            },
+        }
+        : {
             mode: 'BlockSync',
             config: {
                 bitcoind_rpc_username: config.bitcoindRpcUsername,
@@ -23,25 +40,72 @@ export async function createMetevoWallet(mnemonic, config) {
                 bitcoind_rpc_host: config.bitcoindRpcHost,
                 bitcoind_rpc_port: config.bitcoindRpcPort,
             },
-        },
-        indexer_url: config.indexerUrl,
-        proxy_endpoint: config.proxyEndpoint,
-        announce_addresses: [],
-        announce_alias: 'metevo-wallet',
-    });
+        };
+    try {
+        await account.unlock({
+            ldk_chain_sync: ldkChainSync,
+            indexer_url: resolvedIndexerUrl,
+            proxy_endpoint: config.proxyEndpoint,
+            announce_addresses: [],
+            announce_alias: 'metevo-wallet',
+        });
+    }
+    catch (error) {
+        // Release native handles cleanly on failed unlock so a retry or
+        // fail-closed error screen never leaves a wedged VLS/SQLite lock.
+        try {
+            await account.shutdown();
+        }
+        catch {
+            /* best effort */
+        }
+        try {
+            manager.dispose();
+        }
+        catch {
+            /* best effort */
+        }
+        throw error;
+    }
     return { manager, account };
 }
 export async function getMetevoWalletStatus(account, usdmAssetId) {
     const info = (await account.getNodeInfo());
     const balance = (await account.getBalanceDetails(false));
+    const channels = typeof account.listChannels === 'function' ? (await account.listChannels()) : [];
+    const list = Array.isArray(channels) ? channels : channels?.channels ?? [];
+    let effectiveAssetId = usdmAssetId;
+    if (!effectiveAssetId) {
+        const withAsset = list.find((c) => typeof c?.asset_id === 'string' && c.asset_id.length > 0);
+        if (withAsset) {
+            effectiveAssetId = String(withAsset.asset_id);
+        }
+    }
     let usdmBaseUnits = null;
     let usdmChannelReady = false;
-    if (usdmAssetId) {
-        usdmBaseUnits = Number(await account.getTokenBalance(usdmAssetId));
-        const channels = (await account.listChannels());
-        const list = Array.isArray(channels) ? channels : channels?.channels ?? [];
+    if (effectiveAssetId) {
+        let onChain = 0;
+        try {
+            onChain = Number(await account.getTokenBalance(effectiveAssetId));
+            if (!Number.isFinite(onChain)) {
+                onChain = 0;
+            }
+        }
+        catch {
+            onChain = 0;
+        }
+        let offChain = 0;
+        for (const c of list) {
+            if ((c?.asset_id ?? null) === effectiveAssetId && c?.status !== 'Closing') {
+                const localAmount = Number(c?.asset_local_amount ?? 0);
+                if (Number.isFinite(localAmount)) {
+                    offChain += localAmount;
+                }
+            }
+        }
+        usdmBaseUnits = onChain + offChain;
         usdmChannelReady = list.some((c) => c?.peer_pubkey && (c.is_usable ?? c.ready) === true &&
-            (c.asset_id ?? null) === usdmAssetId);
+            (c.asset_id ?? null) === effectiveAssetId);
     }
     return {
         pubkey: info?.pubkey ?? null,
@@ -167,14 +231,31 @@ export async function hasUsableChannelWith(account, peerPubkey) {
         (c.is_usable ?? c.ready) === true);
 }
 export async function findAssetIdByTicker(account, ticker = DEFAULT_USDM_TICKER) {
-    const assets = (await account.listAssets(['Ifa', 'Nia']));
-    const groups = [assets?.ifa ?? [], assets?.nia ?? []];
-    for (const group of groups) {
-        for (const asset of group) {
-            if (String(asset?.ticker ?? '').toLowerCase() === ticker.toLowerCase()) {
-                return asset.asset_id;
+    try {
+        const assets = (await account.listAssets(['Ifa', 'Nia']));
+        const groups = [assets?.ifa ?? [], assets?.nia ?? []];
+        for (const group of groups) {
+            for (const asset of group) {
+                if (String(asset?.ticker ?? '').toLowerCase() === ticker.toLowerCase()) {
+                    return asset.asset_id;
+                }
             }
         }
+    }
+    catch {
+        /* fall through to channel discovery */
+    }
+    try {
+        const channels = (await account.listChannels());
+        const list = Array.isArray(channels) ? channels : channels?.channels ?? [];
+        for (const channel of list) {
+            if (typeof channel?.asset_id === 'string' && channel.asset_id.length > 0) {
+                return channel.asset_id;
+            }
+        }
+    }
+    catch {
+        /* ignore */
     }
     return null;
 }
