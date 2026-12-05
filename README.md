@@ -127,7 +127,7 @@ Both phones use the same URL. `adb reverse` decides which node each one reaches.
 
 ```bash
 npm run bundle:qvac    # QVAC voice worker: the build stops with a clear error without it
-npm run bundle:wallet  # Bare wallet worklet bundle: generated, never committed
+npm run bundle:wallet  # Bare wallet worklet bundle: generated, never committed (needs Node >= 22)
 cd android && NODE_ENV=development ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
 adb -s <ALICE_SERIAL> install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s <BOB_SERIAL>   install -r app/build/outputs/apk/debug/app-debug.apk
