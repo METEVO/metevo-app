@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Share, Text, TouchableOpacity, View } from 'react-native';
 
 import { MetevoTheme, useTheme, useThemedStyles } from '../../design/ThemeContext';
+import { useBackAction } from '../../hooks/useBackAction';
 import {
   PendingContact,
   StoredContact,
@@ -45,6 +46,20 @@ function fieldErrorMessage(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.name === 'ContactLinkError' ? cause.message : fallback;
 }
 
+/** Where Back leads from each stage, matching its on-screen way out; null closes the card. */
+const PREVIOUS_STAGE: Record<ContactsStage, ContactsStage | null> = {
+  list: null,
+  details: 'list',
+  add: 'list',
+  alias: 'add',
+  delete: 'details',
+  pending: 'list',
+  qr: 'details',
+  scan: 'list',
+  paste: 'list',
+  self: 'list',
+};
+
 interface ContactsPanelProps {
   /** Clears the canvas back to the home idle hint (the Done action). */
   onClearIntent?: () => void;
@@ -73,6 +88,8 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
     contacts?.find((contact) => contact.nodePubkey === selectedPubkey) ?? null;
   const selectedPending =
     pendingContacts.find((contact) => contact.id === selectedPendingId) ?? null;
+  const previousStage = PREVIOUS_STAGE[stage];
+  useBackAction(previousStage === null ? null : () => setStage(previousStage));
 
   const reload = useCallback(async () => {
     const [saved, pending] = await Promise.all([listContacts(), listPendingContacts()]);

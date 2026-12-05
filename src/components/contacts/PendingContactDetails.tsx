@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { ENV } from '../../config/env';
 import { useTheme, useThemedStyles, type MetevoTheme } from '../../design/ThemeContext';
 import { useWalletSession } from '../../hooks/useWalletSession';
 import { logContactEvent } from '../../services/metevo/contactEvents';
 import { ContactRequestUnavailableError, getContactRequestRelay } from '../../services/metevo/contactRequestRelay';
 import { markPendingContactRequested, type PendingContact } from '../../services/metevo/contacts';
 import { readOwnContactDetails, readOwnContactName } from '../../services/metevo/ownContact';
-import { relayAvailable } from '../../services/metevo/relayClient';
 import { layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
 import { ContactDetailLines } from './ContactDetailLines';
@@ -55,7 +55,8 @@ export function PendingContactDetails({ contact, onAnswer, onChanged, onBack, on
     }
   }
 
-  const relay = () => getContactRequestRelay(relayAvailable());
+  const demoRelay = ENV.EXPO_PUBLIC_DEMO_CONTACT_RELAY;
+  const relay = () => getContactRequestRelay({ demo: demoRelay });
 
   const ask = () => run(async () => {
     const nodePubkey = wallet?.nodePubkey ?? null;
@@ -86,14 +87,16 @@ export function PendingContactDetails({ contact, onAnswer, onChanged, onBack, on
       <Text style={theme.typography.title}>{contact.name}</Text>
       <ContactDetailLines phone={contact.phone} email={contact.email} />
       <Text style={theme.typography.body}>
-        {contact.requestedAt === undefined
-          ? 'No METEVO contact yet. Ask for it to be able to pay them.'
-          : 'Request sent. When they answer, you will confirm their contact.'}
+        {!demoRelay
+          ? 'No METEVO contact yet. Ask them to share their contact link or QR code to be able to pay them.'
+          : contact.requestedAt === undefined
+            ? 'No METEVO contact yet. Ask for it to be able to pay them.'
+            : 'Request sent. When they answer, you will confirm their contact.'}
       </Text>
       {message !== null && <Text style={styles.notice} accessibilityLiveRegion="polite">{message}</Text>}
-      {contact.requestId === undefined ? (
+      {!demoRelay ? null : contact.requestId === undefined ? (
         <ActionButton
-          label={busy ? 'Please wait…' : 'Ask for METEVO contact'}
+          label={busy ? 'Please wait…' : 'Ask for METEVO contact (demo)'}
           variant="primary"
           onPress={() => void ask()}
           disabled={busy}
