@@ -7,7 +7,7 @@ import {
   rememberContact,
   rememberPendingContact,
 } from '../../src/services/metevo/contacts';
-import { replyForContactImport } from '../../src/voice/replies';
+import { pendingMatchCaption, replyForContactImport } from '../../src/voice/replies';
 import { pendingHomeEvent } from '../../src/utils/pendingHomeEvent';
 import type { StoredContact } from '../../src/services/metevo/contacts';
 
@@ -291,7 +291,12 @@ describe('importing phone and email (v2 links)', () => {
     await rememberPendingContact('Mamma', { phone: '+393331234567' });
     const controller = new ContactImportController(realStore);
     await openAndWait(controller, v2Link);
-    expect(controller.getSnapshot().active).toMatchObject({ stage: 'review', name: 'Mamma', pendingName: 'Mamma', error: null });
+    expect(controller.getSnapshot().active).toMatchObject({
+      stage: 'review', name: 'Mamma', pendingName: 'Mamma', pendingMatch: 'phone', error: null,
+    });
+    const review = controller.getSnapshot().active!;
+    expect(replyForContactImport(review)).toContain('phone number you saved for Mamma');
+    expect(replyForContactImport(review)).not.toContain('sent their');
     await controller.confirm();
     expect(controller.getSnapshot().active?.stage).toBe('saved');
     expect(await listPendingContacts()).toEqual([]);
@@ -323,5 +328,15 @@ describe('contact test-trail events', () => {
     controller.close();
     expect(events).toEqual(['import:queued', 'import:invalid', 'import:review', 'import:saved', 'import:closed']);
     expect(events.join(' ')).not.toMatch(/Maria|393331234567|02ab/);
+  });
+});
+
+describe('pending contact match copy', () => {
+  test('says which saved detail the link repeats and that it proves nothing', () => {
+    expect(pendingMatchCaption('Mamma', 'phone')).toBe(
+      'This link carries the phone number you saved for Mamma. That does not prove it comes from Mamma: check with them in person before you pay.',
+    );
+    expect(pendingMatchCaption('Mamma', 'email')).toContain('the email you saved');
+    expect(pendingMatchCaption('Mamma', 'phone-and-email')).toContain('the phone number and email you saved');
   });
 });
