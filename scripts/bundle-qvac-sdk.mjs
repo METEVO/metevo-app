@@ -15,6 +15,7 @@
  * upgrading @qvac/sdk, or after `npm run bundle:wallet`:
  *   npm run bundle:qvac
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -42,7 +43,6 @@ console.log(`[qvac] mobile worker bundle ready: ${mobileBundle}`);
 // bare-kit, so its addons must be in that allowlist too, or the APK ships
 // without them.
 const WALLET_BUNDLE_JS = join(projectRoot, 'bare/wallet.bundle.js');
-const WALLET_BUNDLE_RAW = join(projectRoot, 'bare/wallet.rlnbundle');
 const ADDONS_MANIFEST = join(projectRoot, 'qvac/addons.manifest.json');
 
 /** "linked:libutexo__rgb-lightning-node-bare.0.2.0-beta.4.so" -> "@utexo/rgb-lightning-node-bare" */
@@ -56,15 +56,17 @@ function packageNameOfLinkedAddon(specifier) {
 }
 
 function readWalletBundleString() {
-  if (existsSync(WALLET_BUNDLE_JS)) {
-    const jsSource = readFileSync(WALLET_BUNDLE_JS, 'utf8');
-    const prefix = 'module.exports = ';
-    if (!jsSource.startsWith(prefix)) {
-      throw new Error(`unexpected wallet.bundle.js format in ${WALLET_BUNDLE_JS}`);
-    }
-    return JSON.parse(jsSource.slice(prefix.length).replace(/;\s*$/, ''));
+  const jsSource = readFileSync(WALLET_BUNDLE_JS, 'utf8');
+  const prefix = 'module.exports = ';
+  if (!jsSource.startsWith(prefix)) {
+    throw new Error(`unexpected wallet.bundle.js format in ${WALLET_BUNDLE_JS}`);
   }
-  return readFileSync(WALLET_BUNDLE_RAW, 'utf8');
+  return JSON.parse(jsSource.slice(prefix.length).replace(/;\s*$/, ''));
+}
+
+// The wallet bundle is not committed, and Gradle packs it only after this script.
+if (!existsSync(WALLET_BUNDLE_JS)) {
+  execFileSync('npm', ['run', 'bundle:wallet'], { cwd: projectRoot, stdio: 'inherit' });
 }
 
 function walletBundleAddonPackages() {
