@@ -243,6 +243,12 @@ function HomeShell({ session }: { session: WalletSession }) {
             <View style={styles.statusCopy}>
               <Text style={styles.statusTitle}>{'The wallet did not connect'}</Text>
               <Text style={styles.statusBody}>{session.errorMessage}</Text>
+              {session.activeElsewhere ? (
+                <Text style={styles.statusBody}>
+                  If no other phone is using it, or that phone is lost, use the wallet here. Any
+                  other phone will stop working with it.
+                </Text>
+              ) : null}
               {queuedContactsNote !== null && (
                 <Text style={styles.statusBody}>{queuedContactsNote}</Text>
               )}
@@ -252,6 +258,14 @@ function HomeShell({ session }: { session: WalletSession }) {
               variant="primary"
               onPress={() => void session.openWallet()}
             />
+            {session.activeElsewhere ? (
+              <ActionButton
+                label="Use the wallet on this phone"
+                variant="outlined"
+                attention
+                onPress={() => void session.takeOverWallet()}
+              />
+            ) : null}
           </View>
         </TaskPanel>
       ) : panel === 'connecting' ? (

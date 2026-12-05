@@ -79,6 +79,9 @@ export interface WalletSessionGateway {
     walletId: string,
     onProgress: WalletProgressListener,
   ): Promise<void>;
+  /** Opens the wallet on this phone after the owner confirmed it, even though
+   * another phone holds the backup fence. Only runtimes with a VSS fence. */
+  takeOverWallet?(walletId: string, onProgress: WalletProgressListener): Promise<void>;
   readStatus(): Promise<WalletSessionSnapshot>;
   /** Submit the proposal exactly once; the caller owns confirmation UX. */
   submitPayment(proposal: PaymentProposal): Promise<SubmittedPayment>;

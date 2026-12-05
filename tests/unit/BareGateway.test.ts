@@ -139,6 +139,20 @@ afterEach(() => {
 });
 
 describe('bare gateway ipc bridge', () => {
+  test('asks the worklet to take over only through takeOverWallet', async () => {
+    const gateway = createBareWalletSessionGateway();
+
+    const opening = gateway.takeOverWallet!('w-test', () => undefined);
+    await flushMicrotasks();
+
+    const worklet = lastWorklet();
+    const request = JSON.parse(worklet.written.at(-1)!);
+    expect(request.method).toBe('takeOverWallet');
+    expect(request.params.mnemonic).toBe('fake test seed, never a real one');
+    emitFromWorklet(worklet, { id: request.id, ok: true, result: { channelReady: true } });
+    await opening;
+  });
+
   test('sends the seed and wallet config, and reports progress events', async () => {
     const gateway = createBareWalletSessionGateway();
     const progressSteps: string[] = [];

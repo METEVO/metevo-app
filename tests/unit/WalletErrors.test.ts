@@ -29,7 +29,7 @@ describe('describeWalletError', () => {
     expect(
       describeWalletError(errorNamed('WalletVssFenceError', 'owned by another instance 1234')),
     ).toBe(
-      'Another phone is already active on this wallet account. Close it there before opening here.',
+      'This wallet is marked as open on another phone. This also happens when the app was closed unexpectedly.',
     );
     expect(
       describeWalletError(errorNamed('WalletVssUnreachableError', 'connection refused 127.0.0.1')),

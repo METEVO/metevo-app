@@ -259,10 +259,6 @@ function clearVssSessionMarker(dataDir) {
   }
 }
 
-function hasLocalUncleanVssCrashMarker(dataDir) {
-  return fileExists(`${dataDir}/${VSS_SESSION_MARKER}`) && fileExists(`${dataDir}/rln_db`)
-}
-
 function recoverInterruptedRehydrationBackup(dataDir) {
   const rlnDbPath = `${dataDir}/rln_db`
   const bakPath = `${dataDir}/rln_db.crash-bak`
@@ -455,7 +451,7 @@ function triggerVssBackup(reason) {
   return backupChain
 }
 
-async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeoutMs }) {
+async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeoutMs, takeOver }) {
   emitProgress('opening-node', 'Opening…')
   console.log(
     '[worklet] openWallet dataDir:',
@@ -490,7 +486,7 @@ async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeo
   activeVssEnabled = Boolean(walletConfig.vssUrl)
 
   try {
-    await unlockWalletNode(mnemonic, walletConfig)
+    await unlockWalletNode(mnemonic, walletConfig, takeOver === true)
     sessionGuard.clearSecrets()
     return await connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs })
   } catch (cause) {
@@ -519,41 +515,39 @@ async function discardFailedOpen() {
   }
 }
 
-async function unlockWalletNode(mnemonic, walletConfig) {
+async function unlockWalletNode(mnemonic, walletConfig, takeOver) {
+  if (takeOver && walletConfig.vssUrl) {
+    await takeOverFromVss(mnemonic, walletConfig)
+    return
+  }
   try {
     wallet = await createMetevoWallet(mnemonic, walletConfig)
   } catch (cause) {
-    const code = classifyErrorCode(cause)
-    if (
-      code === 'WalletVssFenceError' &&
-      walletConfig.vssUrl &&
-      hasLocalUncleanVssCrashMarker(walletConfig.dataDir)
-    ) {
-      // Same phone recovering from an abrupt crash (am force-stop / battery
-      // kill) while holding its own fence. Clear the orphaned dead-process
-      // fence once and re-hydrate `rln_db` from authoritative remote-first VSS
-      // so RLN never mixes VSS `monitor_updates` with a lagging local
-      // `_/_/manager`. A second phone (no local crash marker) NEVER enters
-      // this branch and is blocked with WalletVssFenceError.
-      console.log('[worklet] recovering stale VSS fence after prior crash on this device')
-      await performVssClearFence(mnemonic, walletConfig)
-      const bakPath = stageRlnDbForVssRehydration(walletConfig.dataDir)
-      console.log('[worklet] re-hydrating rln_db from remote-first VSS after crash')
-      try {
-        wallet = await createMetevoWallet(mnemonic, walletConfig)
-        cleanupRlnDbBackup(bakPath)
-      } catch (retryCause) {
-        rollbackRlnDbBackup(walletConfig.dataDir, bakPath)
-        throw retryCause
-      }
-    } else {
-      console.error(
-        '[worklet] FAIL-CLOSED unlock aborted; refusing to connect to LSP:',
-        code ?? 'Error',
-        cause instanceof Error ? cause.message : String(cause),
-      )
-      throw cause
-    }
+    console.error(
+      '[worklet] FAIL-CLOSED unlock aborted; refusing to connect to LSP:',
+      classifyErrorCode(cause) ?? 'Error',
+      cause instanceof Error ? cause.message : String(cause),
+    )
+    throw cause
+  }
+}
+
+/**
+ * The owner asked to use the wallet on this phone. A local crash marker cannot
+ * prove that the fence still belongs to this phone (the wallet may have been
+ * restored elsewhere since), so taking over is never automatic. Local `rln_db`
+ * may lag VSS, so it is re-hydrated from remote-first VSS as one snapshot.
+ */
+async function takeOverFromVss(mnemonic, walletConfig) {
+  console.log('[worklet] owner-confirmed takeover: clearing VSS fence')
+  await performVssClearFence(mnemonic, walletConfig)
+  const bakPath = stageRlnDbForVssRehydration(walletConfig.dataDir)
+  try {
+    wallet = await createMetevoWallet(mnemonic, walletConfig)
+    cleanupRlnDbBackup(bakPath)
+  } catch (cause) {
+    rollbackRlnDbBackup(walletConfig.dataDir, bakPath)
+    throw cause
   }
 }
 
@@ -602,6 +596,10 @@ async function openWallet(params) {
     openInFlight = null
   })
   return openInFlight
+}
+
+async function takeOverWallet(params) {
+  return openWallet({ ...params, takeOver: true })
 }
 
 async function readStatus() {
@@ -724,6 +722,7 @@ async function shutdown() {
 
 const handlers = {
   openWallet,
+  takeOverWallet,
   readStatus,
   submitPayment,
   checkPayment,

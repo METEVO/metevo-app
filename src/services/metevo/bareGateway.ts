@@ -167,6 +167,82 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
     return reply;
   }
 
+  function openThroughWorklet(
+    walletId: string,
+    onProgress: WalletProgressListener,
+    method: 'openWallet' | 'takeOverWallet',
+  ): Promise<void> {
+    if (openInFlight !== null) {
+      return openInFlight;
+    }
+    openInFlight = (async () => {
+      progressListener = onProgress;
+      try {
+        const device = await loadDeviceWalletConfig();
+        const skipRegtestAuth =
+          typeof __DEV__ === 'boolean' && __DEV__ &&
+          ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
+          !ENV.EXPO_PUBLIC_WALLET_AUTH &&
+          Boolean(device.regtestMnemonic);
+        if (!skipRegtestAuth && (ENV.EXPO_PUBLIC_WALLET_AUTH || (await deviceSupportsBiometrics()))) {
+          await authenticateToAccessSecrets('Open your METEVO wallet');
+          console.log('[metevo] openWallet: biometric ok');
+        } else {
+          console.log('[metevo] openWallet: biometrics skipped (regtest/optional auth)');
+        }
+        const mnemonic = await readWalletMnemonicById(walletId);
+        if (mnemonic === null) {
+          throw new Error('no wallet seed is stored on this device');
+        }
+        console.log(
+          '[metevo] openWallet: seed loaded,',
+          mnemonic.trim().split(/\s+/).length,
+          'words',
+        );
+        const effectiveMnemonic =
+          typeof __DEV__ === 'boolean' && __DEV__ &&
+          ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' && device.regtestMnemonic
+            ? device.regtestMnemonic
+            : mnemonic;
+        console.log(
+          '[metevo] openWallet: device config loaded, peer',
+          device.lspPeerUri ?? '(none)',
+          'vss',
+          device.vssUrl ?? '(disabled)',
+        );
+        if (
+          typeof __DEV__ === 'boolean' && __DEV__ &&
+          ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
+          device.regtestClearFenceOnce === true &&
+          device.vssUrl
+        ) {
+          await request('vssClearFence', {
+            mnemonic: effectiveMnemonic,
+            walletConfig: walletConfigFromDevice(device),
+          });
+        }
+        await request(method, {
+          mnemonic: effectiveMnemonic,
+          walletConfig: walletConfigFromDevice(device),
+          lspPeerUri: device.lspPeerUri ?? null,
+          channelTimeoutMs: ENV.EXPO_PUBLIC_CHANNEL_PROVISION_TIMEOUT_MS,
+        });
+        console.log('[metevo] openWallet: worklet reported success');
+      } catch (cause) {
+        console.log(
+          '[metevo] openWallet failed:',
+          cause instanceof Error ? cause.name : 'Error',
+          cause instanceof Error ? cause.message : String(cause),
+        );
+        throw cause;
+      } finally {
+        progressListener = null;
+        openInFlight = null;
+      }
+    })();
+    return openInFlight;
+  }
+
   return {
     async listWallets(): Promise<StoredWalletMeta[]> {
       return listWallets();
@@ -182,75 +258,11 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
         mnemonicSource.generateMnemonicWithDeviceEntropy(),
       );
     },
-    async openWallet(walletId: string, onProgress) {
-      if (openInFlight !== null) {
-        return openInFlight;
-      }
-      openInFlight = (async () => {
-        progressListener = onProgress;
-        try {
-          const device = await loadDeviceWalletConfig();
-          const skipRegtestAuth =
-            typeof __DEV__ === 'boolean' && __DEV__ &&
-            ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
-            !ENV.EXPO_PUBLIC_WALLET_AUTH &&
-            Boolean(device.regtestMnemonic);
-          if (!skipRegtestAuth && (ENV.EXPO_PUBLIC_WALLET_AUTH || (await deviceSupportsBiometrics()))) {
-            await authenticateToAccessSecrets('Open your METEVO wallet');
-            console.log('[metevo] openWallet: biometric ok');
-          } else {
-            console.log('[metevo] openWallet: biometrics skipped (regtest/optional auth)');
-          }
-          const mnemonic = await readWalletMnemonicById(walletId);
-          if (mnemonic === null) {
-            throw new Error('no wallet seed is stored on this device');
-          }
-          console.log(
-            '[metevo] openWallet: seed loaded,',
-            mnemonic.trim().split(/\s+/).length,
-            'words',
-          );
-          const effectiveMnemonic =
-            typeof __DEV__ === 'boolean' && __DEV__ &&
-            ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' && device.regtestMnemonic
-              ? device.regtestMnemonic
-              : mnemonic;
-          console.log(
-            '[metevo] openWallet: device config loaded, peer',
-            device.lspPeerUri ?? '(none)',
-            'vss',
-            device.vssUrl ?? '(disabled)',
-          );
-          if (
-            ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
-            device.regtestClearFenceOnce === true &&
-            device.vssUrl
-          ) {
-            await request('vssClearFence', {
-              mnemonic: effectiveMnemonic,
-              walletConfig: walletConfigFromDevice(device),
-            });
-          }
-          await request('openWallet', {
-            mnemonic: effectiveMnemonic,
-            walletConfig: walletConfigFromDevice(device),
-            lspPeerUri: device.lspPeerUri ?? null,
-            channelTimeoutMs: ENV.EXPO_PUBLIC_CHANNEL_PROVISION_TIMEOUT_MS,
-          });
-          console.log('[metevo] openWallet: worklet reported success');
-        } catch (cause) {
-          console.log(
-            '[metevo] openWallet failed:',
-            cause instanceof Error ? cause.name : 'Error',
-            cause instanceof Error ? cause.message : String(cause),
-          );
-          throw cause;
-        } finally {
-          progressListener = null;
-          openInFlight = null;
-        }
-      })();
-      return openInFlight;
+    openWallet(walletId: string, onProgress) {
+      return openThroughWorklet(walletId, onProgress, 'openWallet');
+    },
+    takeOverWallet(walletId: string, onProgress) {
+      return openThroughWorklet(walletId, onProgress, 'takeOverWallet');
     },
     async readStatus(): Promise<WalletSessionSnapshot> {
       return (await request('readStatus')) as WalletSessionSnapshot;

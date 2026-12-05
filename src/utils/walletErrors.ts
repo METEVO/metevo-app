@@ -18,7 +18,7 @@ export function describeWalletError(cause: unknown): string {
     case 'WalletStateCorruptedError':
       return 'Saved wallet state could not be read. For your safety, the app did not connect to the bank.';
     case 'WalletVssFenceError':
-      return 'Another phone is already active on this wallet account. Close it there before opening here.';
+      return 'This wallet is marked as open on another phone. This also happens when the app was closed unexpectedly.';
     case 'WalletVssUnreachableError':
       return 'Could not reach the backup server to verify your wallet state. For your safety, the app did not connect to the bank.';
     case 'MetevoLspError':
