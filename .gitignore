@@ -28,3 +28,10 @@ bare/compiled/
 
 # Personal build/setup guides (kept local only)
 docs/ios-build.md
+
+# A symlink named node_modules is not matched by "node_modules/" and
+# would otherwise be committed by a blanket git add.
+node_modules
+
+# Kotlin incremental build state written by Gradle
+android/.kotlin/
