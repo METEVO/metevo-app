@@ -11,6 +11,9 @@ import { AppEnv, appEnvSchema, EnvInput } from './schema';
  */
 const RAW_ENV: EnvInput = {
   ...process.env,
+  // Expo inlines a public key into a release bundle only through a literal
+  // property access.
+  EXPO_PUBLIC_DEMO_CONTACT_RELAY: process.env.EXPO_PUBLIC_DEMO_CONTACT_RELAY,
   EXPO_PUBLIC_METEVO_ENV: process.env.EXPO_PUBLIC_METEVO_ENV,
   EXPO_PUBLIC_LOG_LEVEL: process.env.EXPO_PUBLIC_LOG_LEVEL,
   EXPO_PUBLIC_RECORDING_SILENCE_TIMEOUT_MS: process.env.EXPO_PUBLIC_RECORDING_SILENCE_TIMEOUT_MS,
