@@ -74,13 +74,15 @@ export async function createMetevoWallet(
 
   const account = await manager.getAccount(0);
 
-  const useEsploraSync =
-    config.indexerUrl.startsWith('http://') || config.indexerUrl.startsWith('https://');
+  const resolvedIndexerUrl = config.indexerUrl.includes('://')
+    ? config.indexerUrl
+    : `http://${config.indexerUrl}`;
+  const useEsploraSync = resolvedIndexerUrl.startsWith('http://') || resolvedIndexerUrl.startsWith('https://');
   const ldkChainSync = useEsploraSync
     ? {
         mode: 'TransactionSync' as const,
         config: {
-          indexer_url: config.indexerUrl,
+          indexer_url: resolvedIndexerUrl,
         },
       }
     : {
@@ -96,7 +98,7 @@ export async function createMetevoWallet(
   try {
     await account.unlock({
       ldk_chain_sync: ldkChainSync,
-      indexer_url: config.indexerUrl,
+      indexer_url: resolvedIndexerUrl,
       proxy_endpoint: config.proxyEndpoint,
       announce_addresses: [],
       announce_alias: 'metevo-wallet',
