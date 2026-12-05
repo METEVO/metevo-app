@@ -5,6 +5,8 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
+    "test:nfc:device": "bash scripts/check-hce-registration.sh",
+    "test:android": "cd android && ./gradlew :app:testDebugUnitTest",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
