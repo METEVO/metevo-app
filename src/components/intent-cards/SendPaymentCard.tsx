@@ -227,6 +227,7 @@ function RelaySendPaymentCard({
       <View style={styles.centered}>
         <ProcessingVoice width={64} height={64} />
         <Text style={styles.title}>{message.title}</Text>
+        <ActionButton label="Done" variant="outlined" onPress={finish} />
       </View>
     );
   }
