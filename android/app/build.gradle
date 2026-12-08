@@ -91,7 +91,10 @@ def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBu
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 android {
-    ndkVersion "27.1.12297006"
+    // @qvac/fabric-android-arm64@0.19.0 is compiled with NDK 29 (clang 21) and
+    // links std::exception_ptr::__from_native_exception_pointer(void*) from
+    // libc++_shared.so, which is absent from NDK 27's libc++_shared.so.
+    ndkVersion "29.0.14206865"
 
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
@@ -142,12 +145,63 @@ android {
         jniLibs {
             def enableLegacyPackaging = findProperty('expo.useLegacyPackaging') ?: 'false'
             useLegacyPackaging enableLegacyPackaging.toBoolean()
+            pickFirsts += ['**/libc++_shared.so']
         }
     }
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
     }
 }
+
+// @qvac/fabric-android-arm64@0.19.0 is compiled with NDK 29 (clang 21) and
+// links std::exception_ptr::__from_native_exception_pointer(void*) from
+// libc++_shared.so. React Native's prebuilt AAR bundles an NDK 27
+// libc++_shared.so that lacks this symbol and would otherwise win merge order.
+// Stage the project's NDK libc++_shared.so into :app's jniLibs so it always
+// takes precedence in both debug and release APKs.
+def ndkCxxAbiMap = [
+    'arm64-v8a'  : 'aarch64-linux-android',
+    'armeabi-v7a': 'arm-linux-androideabi',
+    'x86'        : 'i686-linux-android',
+    'x86_64'     : 'x86_64-linux-android',
+]
+def ndkCxxActiveAbis = (findProperty('reactNativeArchitectures') ?: 'arm64-v8a')
+    .toString()
+    .split(',')
+    .collect { it.trim() }
+    .findAll { ndkCxxAbiMap.containsKey(it) }
+def stagedNdkCxxDir = layout.buildDirectory.dir("generated/ndkCxxJniLibs")
+def stageNdkCxxRuntime = tasks.register("stageNdkCxxRuntime") {
+    inputs.property("ndkVersion", provider { android.ndkVersion })
+    inputs.property("activeAbis", ndkCxxActiveAbis.join(','))
+    outputs.dir(stagedNdkCxxDir)
+    doLast {
+        def ndkDir = new File(android.sdkDirectory, "ndk/${android.ndkVersion}")
+        def prebuiltDir = new File(ndkDir, "toolchains/llvm/prebuilt")
+        def hostDir = prebuiltDir.listFiles()?.find { it.isDirectory() }
+        if (hostDir == null) {
+            throw new GradleException("Could not find NDK ${android.ndkVersion} prebuilt toolchain under ${prebuiltDir}")
+        }
+        def outRoot = stagedNdkCxxDir.get().asFile
+        // Remove stale ABI directories when a repeat build targets a different ABI.
+        delete(outRoot)
+        ndkCxxActiveAbis.each { abi ->
+            def triple = ndkCxxAbiMap[abi]
+            def src = new File(hostDir, "sysroot/usr/lib/${triple}/libc++_shared.so")
+            if (!src.exists()) {
+                throw new GradleException("Missing NDK libc++_shared.so for ${abi}: ${src}")
+            }
+            def dstDir = new File(outRoot, abi)
+            dstDir.mkdirs()
+            copy {
+                from src
+                into dstDir
+            }
+        }
+    }
+}
+android.sourceSets.main.jniLibs.srcDir(stagedNdkCxxDir)
+tasks.named("preBuild").configure { dependsOn(stageNdkCxxRuntime) }
 
 // Apply static values from `gradle.properties` to the `android.packagingOptions`
 // Accepts values in comma delimited lists, example:

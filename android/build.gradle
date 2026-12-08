@@ -23,6 +23,11 @@ allprojects {
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
 
+// @qvac/fabric-android-arm64@0.19.0 is compiled with NDK 29 (clang 21) and
+// requires std::exception_ptr::__from_native_exception_pointer(void*) from
+// libc++_shared.so, which is missing from NDK 27's libc++_shared.so.
+ext.ndkVersion = "29.0.14206865"
+
 // METEVO: stage @utexo/rgb-lightning-node-bare native payloads (arm64/arm/x64)
 // alongside the QVAC addons managed by react-native-bare-kit.
 def utexoBarePkgDir = file("../node_modules/@utexo/rgb-lightning-node-bare")
