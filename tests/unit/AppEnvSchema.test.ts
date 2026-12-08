@@ -48,6 +48,10 @@ describe('remote wallet env validation', () => {
     expect(issuesFor({ EXPO_PUBLIC_RLN_PEER_URI: 'not-a-peer' })).toHaveLength(1);
   });
 
+  test('wasm mode is no longer accepted', () => {
+    expect(issuesFor({ EXPO_PUBLIC_WALLET_MODE: 'wasm' })).toHaveLength(1);
+  });
+
   test('wallet biometrics default to off (the remote node holds the keys)', () => {
     const parsed = appEnvSchema.safeParse({});
     expect(parsed.success).toBe(true);
