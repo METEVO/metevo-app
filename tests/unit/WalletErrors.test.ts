@@ -21,6 +21,21 @@ describe('describeWalletError', () => {
     expect(
       describeWalletError(errorNamed('MetevoLspError', 'HTTP 500: raw server body')),
     ).toBe('The METEVO LSP could not be reached. Try again.');
+    expect(
+      describeWalletError(errorNamed('WalletStateCorruptedError', 'SQLite disk image malformed')),
+    ).toBe(
+      'Saved wallet state could not be read. For your safety, the app did not connect to the bank.',
+    );
+    expect(
+      describeWalletError(errorNamed('WalletVssFenceError', 'owned by another instance 1234')),
+    ).toBe(
+      'This wallet is marked as open on another phone. This also happens when the app was closed unexpectedly.',
+    );
+    expect(
+      describeWalletError(errorNamed('WalletVssUnreachableError', 'connection refused 127.0.0.1')),
+    ).toBe(
+      'Could not reach the backup server to verify your wallet state. For your safety, the app did not connect to the bank.',
+    );
   });
 
   test('maps remote node failures to fixed text', () => {

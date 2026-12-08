@@ -42,6 +42,8 @@ export interface WalletSession {
   language: UiLanguage;
   theme: UiTheme;
   errorMessage: string | null;
+  /** True when another phone holds this wallet's backup fence. */
+  activeElsewhere: boolean;
   /** True from mount until the first wallet open attempt settles. */
   connecting: boolean;
   /** Last known snapshot; kept while the node is offline. */
@@ -50,6 +52,9 @@ export interface WalletSession {
   connection: NodeConnection;
   /** Connects (or reconnects) the wallet; safe to call again after a failure. */
   openWallet(): Promise<void>;
+  /** Uses the wallet on this phone after the owner confirmed it; the other
+   * phone stops working with it. */
+  takeOverWallet(): Promise<void>;
   refreshWallet(): Promise<void>;
   /** Submit the current proposal exactly once (design payment.confirm). */
   submitPayment(proposal: PaymentProposal): Promise<SubmittedPayment>;
@@ -78,6 +83,7 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
 
   const [connecting, setConnecting] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [activeElsewhere, setActiveElsewhere] = useState(false);
   const [wallet, setWallet] = useState<WalletSessionSnapshot | null>(null);
   const [connection, setConnection] = useState<NodeConnection>('online');
 
@@ -89,29 +95,42 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const openWallet = useCallback(async () => {
-    setErrorMessage(null);
-    setConnecting(true);
-    try {
-      const wallets = await withGateway((gateway) => gateway.listWallets());
-      // Remote mode always reports its node; the mock runtime starts empty,
-      // so a first run creates the demo wallet silently instead of failing.
-      const entry =
-        wallets[0] ?? (await withGateway((gateway) => gateway.createWallet('Everyday wallet')));
-      await withGateway((gateway) => gateway.openWallet(entry.id, () => undefined));
-      setWallet(await withGateway((gateway) => gateway.readStatus()));
-      setConnection('online');
-    } catch (cause) {
-      console.log(
-        '[metevo] wallet open failed:',
-        cause instanceof Error ? cause.name : 'unknown',
-        cause instanceof Error ? cause.message : '',
-      );
-      setErrorMessage(describeWalletError(cause));
-    } finally {
-      setConnecting(false);
-    }
-  }, [withGateway]);
+  const connectWallet = useCallback(
+    async (takeOver: boolean) => {
+      setErrorMessage(null);
+      setActiveElsewhere(false);
+      setConnecting(true);
+      try {
+        const wallets = await withGateway((gateway) => gateway.listWallets());
+        // Remote mode always reports its node; the mock runtime starts empty,
+        // so a first run creates the demo wallet silently instead of failing.
+        const entry =
+          wallets[0] ?? (await withGateway((gateway) => gateway.createWallet('Everyday wallet')));
+        await withGateway((gateway) => {
+          if (takeOver && gateway.takeOverWallet !== undefined) {
+            return gateway.takeOverWallet(entry.id, () => undefined);
+          }
+          return gateway.openWallet(entry.id, () => undefined);
+        });
+        setWallet(await withGateway((gateway) => gateway.readStatus()));
+        setConnection('online');
+      } catch (cause) {
+        console.log(
+          '[metevo] wallet open failed:',
+          cause instanceof Error ? cause.name : 'unknown',
+          cause instanceof Error ? cause.message : '',
+        );
+        setErrorMessage(describeWalletError(cause));
+        setActiveElsewhere(cause instanceof Error && cause.name === 'WalletVssFenceError');
+      } finally {
+        setConnecting(false);
+      }
+    },
+    [withGateway],
+  );
+
+  const openWallet = useCallback(() => connectWallet(false), [connectWallet]);
+  const takeOverWallet = useCallback(() => connectWallet(true), [connectWallet]);
 
   // The wallet connects by itself: no sign-in, no wallet picker.
   const openedRef = useRef(false);
@@ -191,10 +210,12 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
       language: 'english' as const,
       theme: theme.mode,
       errorMessage,
+      activeElsewhere,
       connecting,
       wallet,
       connection,
       openWallet,
+      takeOverWallet,
       refreshWallet,
       submitPayment,
       checkPayment,
@@ -208,10 +229,12 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
     [
       theme,
       errorMessage,
+      activeElsewhere,
       connecting,
       wallet,
       connection,
       openWallet,
+      takeOverWallet,
       refreshWallet,
       submitPayment,
       checkPayment,

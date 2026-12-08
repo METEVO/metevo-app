@@ -14,6 +14,7 @@
   "include": [
     "src/services/metevo/wallet.ts",
     "src/services/metevo/funding.ts",
-    "src/services/metevo/lsp-api.ts"
+    "src/services/metevo/lsp-api.ts",
+    "src/services/metevo/sessionGuard.ts"
   ]
 }

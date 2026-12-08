@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { z } from 'zod';
 
 import { ENV } from '../../config/env';
+import { regtestDevHooksEnabled } from '../../config/regtestDev';
 
 /**
  * Device-provisioned wallet configuration for wdk mode.
@@ -48,11 +49,25 @@ const deviceConfigSchema = z
      * carries no URL scheme (e.g. "127.0.0.1:50001"). */
     rgbIndexerUrl: z.string().min(1),
     rgbProxyEndpoint: z.string().url(),
-    /** Absolute path of the APK's native library directory (contains the
-     * staged bare addon .so files). scripts/push-device-config.cjs derives
-     * it from `pm path` at provisioning time; the gateway rewrites the
-     * worklet bundle's linked: addon references to file: URLs below. */
-    nativeLibraryDir: z.string().min(1),
+    /** Absolute path of the APK's native library directory (legacy debug
+     * provisioning field; kept optional for backward compatibility). */
+    nativeLibraryDir: z.string().min(1).optional(),
+    /** Optional encrypted VSS backup endpoint (e.g. https://vss.example.com/vss
+     * or loopback http://127.0.0.1:8082/vss during regtest). */
+    vssUrl: z.string().url().optional(),
+    /** Allow http:// VSS URLs (regtest / loopback only). */
+    vssAllowHttp: z.boolean().optional(),
+    /** Allow starting with empty local state if VSS restore fails (false by default). */
+    vssAllowEmptyRestore: z.boolean().optional(),
+    /** Enable trusted no-broadcast virtual channels with the LSP (true by default). */
+    enableVirtualChannelsV0: z.boolean().optional(),
+    /** Dev regtest builds only: explicit mnemonic override for multi-device VSS
+     * restore tests. Rejected in release builds and outside regtest. */
+    regtestMnemonic: z.string().min(1).optional(),
+    /** Dev regtest builds only: one-shot flag to take over a stale VSS fence on
+     * a clean device during automated migration tests. Rejected in release
+     * builds and outside regtest. */
+    regtestClearFenceOnce: z.boolean().optional(),
   })
   .strict();
 
@@ -92,7 +107,22 @@ export async function loadDeviceWalletConfig(): Promise<DeviceWalletConfig> {
       `the provisioned device wallet configuration is invalid:\n${details}`,
     );
   }
+  assertNoDevOverridesOutsideRegtestDev(parsed.data);
   return parsed.data;
+}
+
+function assertNoDevOverridesOutsideRegtestDev(config: DeviceWalletConfig): void {
+  if (regtestDevHooksEnabled()) {
+    return;
+  }
+  const hookFields = (['regtestMnemonic', 'regtestClearFenceOnce'] as const).filter(
+    (field) => config[field] !== undefined,
+  );
+  if (hookFields.length > 0) {
+    throw new WalletConfigError(
+      `the device wallet configuration uses regtest dev-only fields (${hookFields.join(', ')}) which are disabled in this build`,
+    );
+  }
 }
 
 /** The full wallet-node configuration, ready to pass across the IPC bridge
@@ -111,10 +141,18 @@ export function walletConfigFromDevice(
     bitcoindRpcPassword: device.bitcoindRpcPassword,
     indexerUrl: device.rgbIndexerUrl,
     proxyEndpoint: device.rgbProxyEndpoint,
+    ...(device.vssUrl ? { vssUrl: device.vssUrl } : {}),
+    ...(device.vssAllowHttp !== undefined ? { vssAllowHttp: device.vssAllowHttp } : {}),
+    ...(device.vssAllowEmptyRestore !== undefined
+      ? { vssAllowEmptyRestore: device.vssAllowEmptyRestore }
+      : {}),
+    ...(device.enableVirtualChannelsV0 !== undefined
+      ? { enableVirtualChannelsV0: device.enableVirtualChannelsV0 }
+      : {}),
   };
 }
 
 function deviceDataDirectory(): string {
   const base = FileSystem.documentDirectory ?? FileSystem.cacheDirectory ?? '';
-  return `${base}wdk-wallet`;
+  return `${base.replace(/^file:\/\//, '')}wdk-wallet`;
 }

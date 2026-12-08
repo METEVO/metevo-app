@@ -1,17 +1,21 @@
 /**
- * The METEVO wallet worklet: hosts the prepared wallet services inside a
- * Bare runtime on the mobile device.
+ * The METEVO wallet worklet: hosts the native rgb-lightning-node inside a
+ * Bare runtime on the mobile device with:
+ *   - RLN's deterministic internal KeysManager (no separate VLS redb store,
+ *     so clean-phone VSS restore recovers full send/receive signing immediately)
+ *   - Crash-consistent SQLite persistence (`rln_db`)
+ *   - Fail-closed local state verification before any network/LSP connection
+ *   - Encrypted VSS cloud backup with single-writer fencing
  *
  * Protocol (JSON lines over BareKit IPC):
  *   app -> worklet: {"id":1,"method":"openWallet","params":{...}}\n
  *   worklet -> app: {"id":1,"ok":true,"result":{...}}\n
- *                   {"id":1,"ok":false,"error":"..."}\n
+ *                   {"id":1,"ok":false,"error":"...","errorCode":"..."}\n
  *   worklet -> app: {"event":"progress","step":"...","message":"..."}\n
- *
- * The app owns SecureStore, biometrics and the provisioned device config
- * file; it sends the wallet configuration and the seed as command
- * parameters. They live in worklet memory only while the node runs.
  */
+import crypto from 'bare-crypto'
+import fs from 'bare-fs'
+import WalletManagerRgbLightning, { BareRgbLightningBinding } from '@utexo/wdk-rgb-lightning'
 import {
   PaymentValidationError,
   assertPayableInvoice,
@@ -27,8 +31,52 @@ import {
   refreshWalletTransfers,
   shutdownMetevoWallet,
 } from './compiled/services/metevo/wallet.js'
+import { createSessionGuard } from './compiled/services/metevo/sessionGuard.js'
 
 const { IPC } = BareKit
+
+// Derive a deterministic, high-entropy RLN encryption password strictly in
+// memory from the BIP-39 mnemonic (never persisted in plaintext on disk).
+const sessionGuard = createSessionGuard()
+
+function deriveNodePassword(mnemonic) {
+  return crypto
+    .createHash('sha256')
+    .update(`metevo-rln-internal-v1:${String(mnemonic).trim()}`)
+    .digest('hex')
+}
+
+// Use RLN's built-in deterministic KeysManager (SdkNode.init + SdkNode.unlock)
+// rather than an external VLS redb store. This guarantees that a clean phone
+// restoring LDK + RGB state from encrypted VSS can immediately derive every
+// channel commitment secret from the 24-word seed and continue signing
+// payments without losing channel state.
+BareRgbLightningBinding.prototype.attachExternalSigner = function noopAttachExternalSigner() {
+  // No external VLS signer needed in deterministic KeysManager mode.
+}
+
+BareRgbLightningBinding.prototype.unlock = function unlockInternalKeysManager(unlockRequest) {
+  sessionGuard.assertCanBind(this)
+  const { mnemonic, password } = sessionGuard.requireSecrets()
+  const node = this.ensureNode()
+  if (!this._sdkInitDone) {
+    try {
+      node.init(password, mnemonic)
+      console.log('[worklet] SdkNode.init succeeded (deterministic KeysManager)')
+    } catch (e) {
+      const msg = String(e && e.message ? e.message : e)
+      if (!/Conflict|AlreadyInitialized|already initialized/i.test(msg)) {
+        throw e
+      }
+    }
+    this._sdkInitDone = true
+  }
+  node.unlock({
+    ...unlockRequest,
+    password,
+  })
+  sessionGuard.bind(this)
+}
 
 // On Android a worklet abort takes the whole app process down with it.
 // Never let an unexpected async failure reach the runtime's default abort:
@@ -53,10 +101,17 @@ if (typeof process !== 'undefined' && typeof process.on === 'function') {
 }
 
 let wallet = null
+let activeDataDir = null
+let activeVssEnabled = false
 let usdmAssetId = null
+let lastObservedBalance = null
+let openInFlight = null
+let backupChain = Promise.resolve()
 
 const CHANNEL_POLL_INTERVAL_MS = 2_000
 const DEFAULT_CHANNEL_TIMEOUT_MS = 120_000
+const SQLITE_MAGIC = 'SQLite format 3\0'
+const VSS_SESSION_MARKER = '.vss-session-active'
 
 function waitFor(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -73,47 +128,478 @@ function requireOpenWallet() {
   return wallet
 }
 
-/**
- * The module's designed LSP flow: bootstrapLsp connects the peer, waits for
- * peer visibility and runs the APay provisioning against lspBaseUrl. Falls
- * back to a plain peer connect when the beta runtime lacks the method.
- */
-async function bootstrapLspIfAvailable(account, peerUri) {
-  if (typeof account.bootstrapLsp === 'function') {
-    await account.bootstrapLsp({
-      peerPubkeyAndAddr: peerUri,
-      waitForPeerMs: 30_000,
-      pollIntervalMs: 2_000,
-    })
-    return
-  }
-  if (typeof account.connectPeer === 'function') {
-    await account.connectPeer(peerUri)
+function makeTypedError(code, message) {
+  const error = new Error(message)
+  error.name = code
+  return error
+}
+
+function fileExists(filePath) {
+  try {
+    fs.statSync(filePath)
+    return true
+  } catch {
+    return false
   }
 }
 
-async function openWallet({ mnemonic, walletConfig, lspPeerUri, channelTimeoutMs }) {
+/**
+ * Fail-closed integrity check on existing local node storage BEFORE any
+ * network connection or unlock attempt. If persisted state is truncated or
+ * unreadable, refuse to proceed so the phone never reconnects to the LSP
+ * with missing channel state.
+ */
+function assertLocalStateReadable(dataDir) {
+  if (!fileExists(dataDir)) {
+    return
+  }
+
+  const keySourcePath = `${dataDir}/key_source.json`
+  if (fileExists(keySourcePath)) {
+    try {
+      const rawKeySource = fs.readFileSync(keySourcePath, 'utf8')
+      const parsed = JSON.parse(rawKeySource)
+      if (!parsed || typeof parsed !== 'object') {
+        throw new Error('key_source.json is not a JSON object')
+      }
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause)
+      console.error('[worklet] FAIL-CLOSED: corrupted key_source.json:', detail)
+      throw makeTypedError(
+        'WalletStateCorruptedError',
+        `Saved key_source.json is unreadable (${detail})`,
+      )
+    }
+  }
+
+  const rlnDbPath = `${dataDir}/rln_db`
+  if (fileExists(rlnDbPath)) {
+    try {
+      const stat = fs.statSync(rlnDbPath)
+      if (stat.size < 100) {
+        throw new Error(`rln_db truncated (${stat.size} bytes)`)
+      }
+      const fd = fs.openSync(rlnDbPath, 'r')
+      let header = ''
+      try {
+        const headerBytes = Buffer.alloc(16)
+        const read = fs.readSync(fd, headerBytes, 0, 16, 0)
+        header = Buffer.from(headerBytes.subarray(0, read)).toString('latin1')
+      } finally {
+        fs.closeSync(fd)
+      }
+      if (header !== SQLITE_MAGIC) {
+        throw new Error('rln_db failed SQLite header check')
+      }
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'WalletStateCorruptedError') {
+        throw cause
+      }
+      const detail = cause instanceof Error ? cause.message : String(cause)
+      console.error('[worklet] FAIL-CLOSED: corrupted rln_db:', detail)
+      throw makeTypedError(
+        'WalletStateCorruptedError',
+        `Saved rln_db is unreadable (${detail})`,
+      )
+    }
+  }
+}
+
+function classifyErrorCode(cause) {
+  if (cause instanceof Error) {
+    if (
+      cause.name === 'WalletStateCorruptedError' ||
+      cause.name === 'WalletVssFenceError' ||
+      cause.name === 'WalletVssUnreachableError'
+    ) {
+      return cause.name
+    }
+  }
+  const message = cause instanceof Error ? cause.message : String(cause)
+  if (
+    /owned by another|won the race|vss fence.*conflict|another rgb-lightning-node instance/i.test(
+      message,
+    )
+  ) {
+    return 'WalletVssFenceError'
+  }
+  if (/VSS restore failed|VSS fence (read|acquire) failed|FailedVssInit/i.test(message)) {
+    return 'WalletVssUnreachableError'
+  }
+  if (
+    /SQLite|malformed|not a database|corrupt|InvalidValue|ChannelManager|deserialize|decode|ExternalSignerMismatch|CorruptedMnemonic|key_source|InvalidData|UnexpectedEof|database disk image/i.test(
+      message,
+    )
+  ) {
+    return 'WalletStateCorruptedError'
+  }
+  return null
+}
+
+function writeVssSessionMarker(dataDir) {
+  try {
+    const target = `${dataDir}/${VSS_SESSION_MARKER}`
+    const temp = `${target}.tmp`
+    fs.writeFileSync(temp, JSON.stringify({ active: true, updatedAt: Date.now() }))
+    fs.renameSync(temp, target)
+  } catch (cause) {
+    console.warn('[worklet] could not write VSS session marker:', cause)
+  }
+}
+
+function clearVssSessionMarker(dataDir) {
+  if (!dataDir) return
+  try {
+    const target = `${dataDir}/${VSS_SESSION_MARKER}`
+    if (fileExists(target)) {
+      fs.unlinkSync(target)
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function recoverInterruptedRehydrationBackup(dataDir) {
+  const rlnDbPath = `${dataDir}/rln_db`
+  const bakPath = `${dataDir}/rln_db.crash-bak`
+  if (!fileExists(rlnDbPath) && fileExists(bakPath)) {
+    try {
+      fs.renameSync(bakPath, rlnDbPath)
+      console.log('[worklet] restored rln_db from interrupted crash-recovery backup')
+    } catch (cause) {
+      console.warn('[worklet] could not restore rln_db.crash-bak:', cause)
+    }
+  }
+}
+
+/**
+ * Moves aside the local SQLite mirror (`rln_db`) so `unlock()` re-hydrates a
+ * single consistent snapshot from authoritative remote-first VSS.
+ *
+ * Why: RLN's `RemoteFirstKvStore` commits `monitor_updates` and `_/_/manager`
+ * to VSS first and mirrors them to local `rln_db` best-effort. After an abrupt
+ * crash (`SIGKILL` / `am force-stop`), `rln_db` can lag VSS. Leaving a stale
+ * `rln_db` on disk causes RLN to skip `restore_from_vss()` (reading the stale
+ * local `_/_/manager`) while `RemoteFirstKvStore` still fetches newer
+ * `monitor_updates` from VSS — producing a split-brain `OutdatedChannelManager`
+ * force-close even when VSS itself is 100% consistent.
+ */
+function stageRlnDbForVssRehydration(dataDir) {
+  const rlnDbPath = `${dataDir}/rln_db`
+  const bakPath = `${dataDir}/rln_db.crash-bak`
+  if (fileExists(bakPath)) {
+    try {
+      fs.unlinkSync(bakPath)
+    } catch {
+      /* ignore */
+    }
+  }
+  if (fileExists(rlnDbPath)) {
+    fs.renameSync(rlnDbPath, bakPath)
+  }
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    const sidecar = `${rlnDbPath}${suffix}`
+    if (fileExists(sidecar)) {
+      try {
+        fs.unlinkSync(sidecar)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return bakPath
+}
+
+function cleanupRlnDbBackup(bakPath) {
+  if (!bakPath || !fileExists(bakPath)) return
+  try {
+    fs.unlinkSync(bakPath)
+  } catch {
+    /* ignore */
+  }
+}
+
+function rollbackRlnDbBackup(dataDir, bakPath) {
+  if (!bakPath || !fileExists(bakPath)) return
+  const rlnDbPath = `${dataDir}/rln_db`
+  try {
+    if (fileExists(rlnDbPath)) {
+      fs.unlinkSync(rlnDbPath)
+    }
+    fs.renameSync(bakPath, rlnDbPath)
+  } catch (cause) {
+    console.warn('[worklet] could not roll back rln_db.crash-bak:', cause)
+  }
+}
+
+/**
+ * Clears the VSS single-writer fence for this wallet identity on a locked
+ * node handle. On a clean phone (no rln_db yet), initializes the encrypted
+ * mnemonic inside rln_db first (without unlocking or connecting to any
+ * Lightning peer) so RLN's vss_clear_fence derives the exact VSS store_id.
+ */
+async function performVssClearFence(mnemonic, walletConfig) {
+  const password = deriveNodePassword(mnemonic)
+  const manager = new WalletManagerRgbLightning(mnemonic, {
+    network: walletConfig.network,
+    dataDir: walletConfig.dataDir,
+    enableVirtualChannelsV0: walletConfig.enableVirtualChannelsV0 ?? true,
+    vssUrl: walletConfig.vssUrl,
+    ...(walletConfig.vssAllowHttp === true ? { vssAllowHttp: true } : {}),
+    vssAllowEmptyRestore: false,
+  })
+  const account = await manager.getAccount(0)
+  try {
+    const binding = account._binding
+    if (binding) {
+      const node = binding.ensureNode()
+      if (node && typeof node.init === 'function') {
+        try {
+          node.init(password, mnemonic)
+        } catch (initErr) {
+          const msg = initErr instanceof Error ? initErr.message : String(initErr)
+          if (!/Conflict|AlreadyInitialized|already initialized/i.test(msg)) {
+            throw initErr
+          }
+        }
+      }
+    }
+    await account.clearVssFence(password)
+    console.log('[worklet] vssClearFence succeeded')
+  } finally {
+    try {
+      await account.shutdown()
+    } catch {
+      /* ignore */
+    }
+    try {
+      manager.dispose()
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+async function isPeerConnected(account, peerPubkey) {
+  try {
+    const peers = await account.listPeers()
+    const list = Array.isArray(peers) ? peers : peers?.peers ?? []
+    const target = peerPubkey.toLowerCase()
+    return list.some((p) => String(p?.pubkey ?? '').toLowerCase() === target)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Connects to the LSP peer idempotently. RLN auto-reconnects persisted channel
+ * peers right after unlock, so an explicit connectPeer() can race with that
+ * connection and raise FailedPeerConnection while the primary connection
+ * completes milliseconds later.
+ */
+async function connectLspPeerIdempotent(account, peerUri) {
+  const peerPubkey = String(peerUri).split('@')[0]
+  if (peerPubkey && (await isPeerConnected(account, peerPubkey))) {
+    console.log('[worklet] LSP peer already connected:', peerPubkey)
+    return
+  }
+  if (typeof account.connectPeer !== 'function') {
+    return
+  }
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    console.log('[worklet] connecting peer (attempt ' + attempt + '):', peerUri)
+    try {
+      await account.connectPeer(peerUri)
+      console.log('[worklet] peer connected')
+      return
+    } catch (cause) {
+      for (let wait = 0; wait < 4; wait += 1) {
+        await waitFor(250)
+        if (peerPubkey && (await isPeerConnected(account, peerPubkey))) {
+          console.log('[worklet] peer already connected after auto-reconnect race')
+          return
+        }
+      }
+      if (attempt === 3) {
+        throw cause
+      }
+    }
+  }
+}
+
+function triggerVssBackup(reason) {
+  if (!activeVssEnabled || wallet === null) {
+    return Promise.resolve({ skipped: true })
+  }
+  const run = async () => {
+    if (wallet === null || !activeVssEnabled) {
+      return { skipped: true }
+    }
+    try {
+      const result = await wallet.account.vssBackup()
+      console.log(
+        '[worklet] vssBackup ok reason=' + reason + ' version=' + String(result?.version ?? 'n/a'),
+      )
+      return result
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause)
+      console.warn('[worklet] vssBackup failed reason=' + reason + ':', detail)
+      return { error: detail }
+    }
+  }
+  backupChain = backupChain.then(run, run)
+  return backupChain
+}
+
+async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeoutMs, takeOver }) {
   emitProgress('opening-node', 'Opening…')
-  wallet = await createMetevoWallet(mnemonic, walletConfig)
+  console.log(
+    '[worklet] openWallet dataDir:',
+    walletConfig.dataDir,
+    'indexer:',
+    walletConfig.indexerUrl,
+    'vss:',
+    walletConfig.vssUrl ?? '(disabled)',
+  )
+
+  if (wallet !== null && activeDataDir === walletConfig.dataDir) {
+    if (lspPeerUri) {
+      await connectLspPeerIdempotent(wallet.account, lspPeerUri)
+    }
+    const status = await getMetevoWalletStatus(wallet.account, usdmAssetId)
+    emitProgress('ready', 'Wallet connected')
+    return { channelReady: status.usdmChannelReady }
+  }
+
+  if (wallet !== null) {
+    throw new Error('another wallet is already open: shut it down first')
+  }
+
+  // Restore any backup left behind if the previous crash interrupted
+  // VSS rehydration, then run our fail-closed local integrity check BEFORE
+  // opening or touching the network.
+  recoverInterruptedRehydrationBackup(walletConfig.dataDir)
+  assertLocalStateReadable(walletConfig.dataDir)
+
+  sessionGuard.stageSecrets(mnemonic, deriveNodePassword(mnemonic))
+  activeDataDir = walletConfig.dataDir
+  activeVssEnabled = Boolean(walletConfig.vssUrl)
+
+  try {
+    await unlockWalletNode(mnemonic, walletConfig, takeOver === true)
+    sessionGuard.clearSecrets()
+    return await connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs })
+  } catch (cause) {
+    await discardFailedOpen()
+    throw cause
+  } finally {
+    sessionGuard.clearSecrets()
+  }
+}
+
+async function discardFailedOpen() {
+  const failedWallet = wallet
+  const dataDir = activeDataDir
+  wallet = null
+  activeDataDir = null
+  activeVssEnabled = false
+  sessionGuard.releaseNode()
+  if (failedWallet === null) {
+    return
+  }
+  try {
+    await shutdownMetevoWallet(failedWallet)
+    clearVssSessionMarker(dataDir)
+  } catch (cause) {
+    console.warn('[worklet] shutdown after failed open did not complete:', cause)
+  }
+}
+
+async function unlockWalletNode(mnemonic, walletConfig, takeOver) {
+  if (takeOver && walletConfig.vssUrl) {
+    await takeOverFromVss(mnemonic, walletConfig)
+    return
+  }
+  try {
+    wallet = await createMetevoWallet(mnemonic, walletConfig)
+  } catch (cause) {
+    console.error(
+      '[worklet] FAIL-CLOSED unlock aborted; refusing to connect to LSP:',
+      classifyErrorCode(cause) ?? 'Error',
+      cause instanceof Error ? cause.message : String(cause),
+    )
+    throw cause
+  }
+}
+
+/**
+ * The owner asked to use the wallet on this phone. A local crash marker cannot
+ * prove that the fence still belongs to this phone (the wallet may have been
+ * restored elsewhere since), so taking over is never automatic. Local `rln_db`
+ * may lag VSS, so it is re-hydrated from remote-first VSS as one snapshot.
+ */
+async function takeOverFromVss(mnemonic, walletConfig) {
+  console.log('[worklet] owner-confirmed takeover: clearing VSS fence')
+  await performVssClearFence(mnemonic, walletConfig)
+  const bakPath = stageRlnDbForVssRehydration(walletConfig.dataDir)
+  try {
+    wallet = await createMetevoWallet(mnemonic, walletConfig)
+    cleanupRlnDbBackup(bakPath)
+  } catch (cause) {
+    rollbackRlnDbBackup(walletConfig.dataDir, bakPath)
+    throw cause
+  }
+}
+
+async function connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs }) {
+  if (activeVssEnabled) {
+    writeVssSessionMarker(walletConfig.dataDir)
+  }
+
+  const info = await wallet.account.getNodeInfo()
+  console.log('[worklet] node unlocked! pubkey:', info && info.pubkey)
   usdmAssetId = await findAssetIdByTicker(wallet.account)
+  console.log('[worklet] initial usdmAssetId:', usdmAssetId)
 
   emitProgress('connecting-lsp', 'Connecting to the METEVO LSP…')
   if (lspPeerUri) {
-    await bootstrapLspIfAvailable(wallet.account, lspPeerUri)
+    await connectLspPeerIdempotent(wallet.account, lspPeerUri)
   }
   await waitFor(CHANNEL_POLL_INTERVAL_MS)
 
   emitProgress('provisioning-channel', 'Opening your USDm channel…')
-  // The LSP provisions channels on a cron, so the wait is best-effort:
-  // timing out is not an error - the app keeps polling the wallet status.
   const deadline = Date.now() + (channelTimeoutMs ?? DEFAULT_CHANNEL_TIMEOUT_MS)
   let status = await getMetevoWalletStatus(wallet.account, usdmAssetId)
   while (!status.usdmChannelReady && Date.now() < deadline) {
     await waitFor(CHANNEL_POLL_INTERVAL_MS)
+    if (!usdmAssetId) {
+      usdmAssetId = await findAssetIdByTicker(wallet.account)
+    }
     status = await getMetevoWalletStatus(wallet.account, usdmAssetId)
+    console.log('[worklet] poll status:', JSON.stringify(status))
   }
+  lastObservedBalance = status.usdmBaseUnits
+
+  if (activeVssEnabled) {
+    await triggerVssBackup('open-wallet')
+  }
+
   emitProgress('ready', 'Wallet connected')
   return { channelReady: status.usdmChannelReady }
+}
+
+async function openWallet(params) {
+  if (openInFlight !== null) {
+    return openInFlight
+  }
+  openInFlight = openWalletImpl(params).finally(() => {
+    openInFlight = null
+  })
+  return openInFlight
+}
+
+async function takeOverWallet(params) {
+  return openWallet({ ...params, takeOver: true })
 }
 
 async function readStatus() {
@@ -125,7 +611,18 @@ async function readStatus() {
       channelReady: false,
     }
   }
+  if (!usdmAssetId) {
+    usdmAssetId = await findAssetIdByTicker(wallet.account)
+  }
   const status = await getMetevoWalletStatus(wallet.account, usdmAssetId)
+  if (
+    activeVssEnabled &&
+    status.usdmBaseUnits !== null &&
+    status.usdmBaseUnits !== lastObservedBalance
+  ) {
+    lastObservedBalance = status.usdmBaseUnits
+    void triggerVssBackup('balance-changed')
+  }
   return {
     usdmAssetId,
     nodePubkey: status.pubkey,
@@ -140,6 +637,9 @@ async function submitPayment({ invoice }) {
   assertPayableInvoice(invoice)
   const response = await requireOpenWallet().account.sendPayment({ invoice })
   const paymentHash = String(response?.payment_hash ?? response?.paymentHash ?? '')
+  if (activeVssEnabled) {
+    void triggerVssBackup('send-payment')
+  }
   return { paymentHash: paymentHash.length > 0 ? paymentHash : null }
 }
 
@@ -179,18 +679,50 @@ async function checkUsableChannelWith({ peerPubkey }) {
 }
 
 async function connectPeer({ peerUri }) {
-  await requireOpenWallet().account.connectPeer(peerUri)
+  await connectLspPeerIdempotent(requireOpenWallet().account, peerUri)
+}
+
+async function vssBackup({ reason } = {}) {
+  return triggerVssBackup(reason ?? 'explicit')
+}
+
+async function vssStatus() {
+  if (wallet === null) {
+    return { configured: false, url: null, allowHttp: false, lastBackupVersion: null }
+  }
+  return wallet.account.vssStatus()
+}
+
+async function vssClearFence({ mnemonic, walletConfig }) {
+  if (wallet !== null) {
+    await shutdown()
+  }
+  await performVssClearFence(mnemonic, walletConfig)
+  return { ok: true }
 }
 
 async function shutdown() {
+  sessionGuard.clearSecrets()
   if (wallet !== null) {
-    await shutdownMetevoWallet(wallet)
-    wallet = null
+    if (activeVssEnabled) {
+      await triggerVssBackup('shutdown')
+    }
+    const dirToClean = activeDataDir
+    try {
+      await shutdownMetevoWallet(wallet)
+    } finally {
+      wallet = null
+      activeDataDir = null
+      activeVssEnabled = false
+      sessionGuard.releaseNode()
+      clearVssSessionMarker(dirToClean)
+    }
   }
 }
 
 const handlers = {
   openWallet,
+  takeOverWallet,
   readStatus,
   submitPayment,
   checkPayment,
@@ -200,6 +732,9 @@ const handlers = {
   createUsdmInvoice,
   hasUsableChannelWith: checkUsableChannelWith,
   connectPeer,
+  vssBackup,
+  vssStatus,
+  vssClearFence,
   shutdown,
 }
 
@@ -243,7 +778,16 @@ async function dispatchFrame(line) {
     IPC.write(JSON.stringify({ id: request.id, ok: true, result }) + '\n')
   } catch (cause) {
     const error = cause instanceof Error ? cause.message : String(cause)
-    IPC.write(JSON.stringify({ id: request.id, ok: false, error, errorName: classifyWorkletErrorName(cause) }) + '\n')
+    const errorCode = classifyErrorCode(cause)
+    IPC.write(
+      JSON.stringify({
+        id: request.id,
+        ok: false,
+        error,
+        errorName: classifyWorkletErrorName(cause),
+        ...(errorCode ? { errorCode } : {}),
+      }) + '\n',
+    )
   }
 }
 

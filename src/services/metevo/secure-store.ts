@@ -1,6 +1,9 @@
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 
+import { ENV } from '../../config/env';
+import { regtestDevHooksEnabled } from '../../config/regtestDev';
+
 /**
  * Device secure store for METEVO wallet secrets.
  *
@@ -72,6 +75,26 @@ export async function authenticateToAccessSecrets(reason: string): Promise<void>
   }
 }
 
+/**
+ * Asks the owner to unlock before a seed is touched. Skipping the prompt is
+ * limited to dev regtest builds without EXPO_PUBLIC_WALLET_AUTH; a device
+ * without any screen lock is accepted only on regtest with auth off.
+ */
+export async function requireOwnerPresence(reason: string): Promise<void> {
+  if (regtestDevHooksEnabled() && !ENV.EXPO_PUBLIC_WALLET_AUTH) {
+    return;
+  }
+  if (await hasDeviceLock()) {
+    await authenticateToAccessSecrets(reason);
+    return;
+  }
+  if (ENV.EXPO_PUBLIC_WALLET_AUTH || ENV.EXPO_PUBLIC_WALLET_NETWORK !== 'regtest') {
+    throw new SecureWalletStoreError(
+      'no biometric hardware or no credentials enrolled; enroll a fingerprint/face or device PIN first',
+    );
+  }
+}
+
 async function readIndex(): Promise<StoredWalletMeta[]> {
   const raw = await SecureStore.getItemAsync(WALLET_INDEX_KEY, BIOMETRIC_OPTIONS);
   if (raw === null) {
@@ -120,22 +143,16 @@ export async function walletExistsOnDevice(): Promise<boolean> {
 
 /**
  * Full creation path for one named wallet:
- *  1. require biometric enrollment,
- *  2. authenticate the user,
- *  3. generate (or accept) a BIP-39 mnemonic,
- *  4. store the seed under the wallet id, then append the index entry.
+ *  1. require the owner to unlock the device,
+ *  2. generate (or accept) a BIP-39 mnemonic,
+ *  3. store the seed under the wallet id, then append the index entry.
  * Returns nothing sensitive.
  */
 export async function createWalletEntry(
   name: string,
   generateMnemonic: () => Promise<string> | string,
 ): Promise<StoredWalletMeta> {
-  if (!(await deviceSupportsBiometrics())) {
-    throw new SecureWalletStoreError(
-      'no biometric hardware or no credentials enrolled; enroll a fingerprint/face or device PIN first',
-    );
-  }
-  await authenticateToAccessSecrets('Set up your METEVO wallet');
+  await requireOwnerPresence('Set up your METEVO wallet');
   const mnemonic = await generateMnemonic();
 
   const id = `w-${Date.now()}`;

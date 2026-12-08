@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Keyboard, ScrollView, Text, TextInput, View } from 'react-native';
 
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
 import ProcessingVoice from '../../assets/voice_processing_dark.svg';
@@ -99,6 +99,7 @@ function TapSendSetup({
       return;
     }
     setRejection(null);
+    Keyboard.dismiss();
     onReady(intent);
   }, [amountDraft, onReady, recipient]);
 

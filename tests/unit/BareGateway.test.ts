@@ -4,7 +4,7 @@ jest.mock('expo-file-system/legacy', () => ({
 }));
 jest.mock('../../src/services/metevo/secure-store', () => ({
   SecureWalletStoreError: class SecureWalletStoreError extends Error {},
-  authenticateToAccessSecrets: jest.fn().mockResolvedValue(undefined),
+  requireOwnerPresence: jest.fn().mockResolvedValue(undefined),
   createWalletEntry: jest.fn(async (name: string) => ({
     id: 'w-test',
     name,
@@ -15,7 +15,6 @@ jest.mock('../../src/services/metevo/secure-store', () => ({
     { id: 'w-test', name: 'Everyday wallet', createdAt: new Date().toISOString() },
   ]),
   walletExistsOnDevice: jest.fn().mockResolvedValue(false),
-  deviceSupportsBiometrics: jest.fn().mockResolvedValue(true),
 }));
 
 /** Obviously fake device config; values are test-only, never real. */
@@ -61,6 +60,29 @@ function miniWorkletBundle(): string {
   return String(json.length + 1) + '\n' + json + '{}';
 }
 
+jest.mock('../../bare/wallet.bundle.js', () => {
+  const header = {
+    version: 0,
+    id: null,
+    main: '/main.js',
+    imports: {},
+    resolutions: {
+      '/main.js': {
+        '#package': '/package.json',
+        'bare-type': { addon: 'linked:libbare-type.1.4.0.so' },
+      },
+    },
+    addons: ['linked:libbare-type.1.4.0.so'],
+    assets: [],
+    files: {
+      '/package.json': { offset: 0, length: 2, mode: 420 },
+      '/main.js': { offset: 2, length: 2, mode: 420 },
+    },
+  };
+  const json = JSON.stringify(header);
+  return String(json.length + 1) + '\n' + json + '{}';
+}, { virtual: true });
+
 import { createBareWalletSessionGateway } from '../../src/services/metevo/bareGateway';
 import { Worklet } from 'react-native-bare-kit';
 
@@ -102,7 +124,7 @@ const originalFetch = global.fetch;
 
 beforeEach(() => {
   mockDeviceConfigContent = JSON.stringify(DEVICE_CONFIG_FIXTURE);
-  mockedSecureStore.authenticateToAccessSecrets.mockClear();
+  mockedSecureStore.requireOwnerPresence.mockClear();
   mockedSecureStore.readWalletMnemonicById.mockClear();
   // Scoped stub: jest.restoreAllMocks would also strip the implementations
   // of the global setup-file mocks (Worklet, resolveAssetSource).
@@ -116,6 +138,20 @@ afterEach(() => {
 });
 
 describe('bare gateway ipc bridge', () => {
+  test('asks the worklet to take over only through takeOverWallet', async () => {
+    const gateway = createBareWalletSessionGateway();
+
+    const opening = gateway.takeOverWallet!('w-test', () => undefined);
+    await flushMicrotasks();
+
+    const worklet = lastWorklet();
+    const request = JSON.parse(worklet.written.at(-1)!);
+    expect(request.method).toBe('takeOverWallet');
+    expect(request.params.mnemonic).toBe('fake test seed, never a real one');
+    emitFromWorklet(worklet, { id: request.id, ok: true, result: { channelReady: true } });
+    await opening;
+  });
+
   test('sends the seed and wallet config, and reports progress events', async () => {
     const gateway = createBareWalletSessionGateway();
     const progressSteps: string[] = [];
@@ -126,14 +162,10 @@ describe('bare gateway ipc bridge', () => {
     await flushMicrotasks();
 
     const worklet = lastWorklet();
-    // The gateway rewrites the linked: addon to a file: URL inside the
-    // provisioned native library directory before the worklet evaluates
-    // the bundle.
+    // The gateway passes the pre-packed bundle straight to BareKit without
+    // rewriting linked: addon specifiers (bare-module@7.0.3 resolves them natively).
     expect(worklet.started?.entry).toBe('/wallet.bundle');
-    expect(worklet.started?.source).toContain(
-      `"addon":"file://${DEVICE_CONFIG_FIXTURE.nativeLibraryDir}/libbare-type.1.4.0.so"`,
-    );
-    expect(worklet.started?.source).not.toContain('"addon":"linked:');
+    expect(worklet.started?.source).toContain('"addon":"linked:libbare-type.1.4.0.so"');
     expect(worklet.written).toHaveLength(1);
     const request = JSON.parse(worklet.written[0]);
     expect(request.method).toBe('openWallet');
@@ -155,7 +187,7 @@ describe('bare gateway ipc bridge', () => {
 
     expect(progressSteps).toContain('connecting-lsp');
     expect(
-      mockedSecureStore.authenticateToAccessSecrets.mock.invocationCallOrder[0],
+      mockedSecureStore.requireOwnerPresence.mock.invocationCallOrder[0],
     ).toBeDefined();
   });
 

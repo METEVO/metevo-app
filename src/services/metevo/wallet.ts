@@ -34,6 +34,11 @@ export interface MetevoWalletConfig {
   bitcoindRpcPassword: string;
   indexerUrl: string;
   proxyEndpoint: string;
+  vssUrl?: string;
+  vssAllowHttp?: boolean;
+  vssAllowEmptyRestore?: boolean;
+  enableVirtualChannelsV0?: boolean;
+  virtualPeerPubkeys?: string[];
 }
 
 export interface MetevoWallet {
@@ -58,29 +63,65 @@ export async function createMetevoWallet(
   const manager = new WalletManagerRgbLightning(mnemonic, {
     network: config.network,
     dataDir: config.dataDir,
+    enableVirtualChannelsV0: config.enableVirtualChannelsV0 ?? true,
+    ...(config.virtualPeerPubkeys && config.virtualPeerPubkeys.length > 0
+      ? { virtualPeerPubkeys: config.virtualPeerPubkeys }
+      : {}),
     ldkPeerListeningPort: config.ldkPeerListeningPort,
     daemonListeningPort: config.daemonListeningPort,
     ...(config.lspBaseUrl ? { lspBaseUrl: config.lspBaseUrl } : {}),
     ...(config.lspBearerToken ? { lspBearerToken: config.lspBearerToken } : {}),
+    ...(config.vssUrl ? { vssUrl: config.vssUrl } : {}),
+    ...(config.vssAllowHttp === true ? { vssAllowHttp: true } : {}),
+    vssAllowEmptyRestore: config.vssAllowEmptyRestore ?? false,
   });
 
   const account = await manager.getAccount(0);
 
-  await account.unlock({
-    ldk_chain_sync: {
-      mode: 'BlockSync',
-      config: {
-        bitcoind_rpc_username: config.bitcoindRpcUsername,
-        bitcoind_rpc_password: config.bitcoindRpcPassword,
-        bitcoind_rpc_host: config.bitcoindRpcHost,
-        bitcoind_rpc_port: config.bitcoindRpcPort,
-      },
-    },
-    indexer_url: config.indexerUrl,
-    proxy_endpoint: config.proxyEndpoint,
-    announce_addresses: [],
-    announce_alias: 'metevo-wallet',
-  });
+  const resolvedIndexerUrl = config.indexerUrl.includes('://')
+    ? config.indexerUrl
+    : `http://${config.indexerUrl}`;
+  const useEsploraSync = resolvedIndexerUrl.startsWith('http://') || resolvedIndexerUrl.startsWith('https://');
+  const ldkChainSync = useEsploraSync
+    ? {
+        mode: 'TransactionSync' as const,
+        config: {
+          indexer_url: resolvedIndexerUrl,
+        },
+      }
+    : {
+        mode: 'BlockSync' as const,
+        config: {
+          bitcoind_rpc_username: config.bitcoindRpcUsername,
+          bitcoind_rpc_password: config.bitcoindRpcPassword,
+          bitcoind_rpc_host: config.bitcoindRpcHost,
+          bitcoind_rpc_port: config.bitcoindRpcPort,
+        },
+      };
+
+  try {
+    await account.unlock({
+      ldk_chain_sync: ldkChainSync,
+      indexer_url: resolvedIndexerUrl,
+      proxy_endpoint: config.proxyEndpoint,
+      announce_addresses: [],
+      announce_alias: 'metevo-wallet',
+    });
+  } catch (error) {
+    // Release native handles cleanly on failed unlock so a retry or
+    // fail-closed error screen never leaves a wedged VLS/SQLite lock.
+    try {
+      await account.shutdown();
+    } catch {
+      /* best effort */
+    }
+    try {
+      manager.dispose();
+    } catch {
+      /* best effort */
+    }
+    throw error;
+  }
 
   return { manager, account };
 }
@@ -91,16 +132,43 @@ export async function getMetevoWalletStatus(
 ): Promise<MetevoWalletStatus> {
   const info = (await account.getNodeInfo()) as any;
   const balance = (await account.getBalanceDetails(false)) as any;
+  const channels =
+    typeof account.listChannels === 'function' ? ((await account.listChannels()) as any) : [];
+  const list = Array.isArray(channels) ? channels : channels?.channels ?? [];
+
+  let effectiveAssetId = usdmAssetId;
+  if (!effectiveAssetId) {
+    const withAsset = list.find((c: any) => typeof c?.asset_id === 'string' && c.asset_id.length > 0);
+    if (withAsset) {
+      effectiveAssetId = String(withAsset.asset_id);
+    }
+  }
 
   let usdmBaseUnits: number | null = null;
   let usdmChannelReady = false;
-  if (usdmAssetId) {
-    usdmBaseUnits = Number(await account.getTokenBalance(usdmAssetId));
-    const channels = (await account.listChannels()) as any;
-    const list = Array.isArray(channels) ? channels : channels?.channels ?? [];
+  if (effectiveAssetId) {
+    let onChain = 0;
+    try {
+      onChain = Number(await account.getTokenBalance(effectiveAssetId));
+      if (!Number.isFinite(onChain)) {
+        onChain = 0;
+      }
+    } catch {
+      onChain = 0;
+    }
+    let offChain = 0;
+    for (const c of list) {
+      if ((c?.asset_id ?? null) === effectiveAssetId && c?.status !== 'Closing') {
+        const localAmount = Number(c?.asset_local_amount ?? 0);
+        if (Number.isFinite(localAmount)) {
+          offChain += localAmount;
+        }
+      }
+    }
+    usdmBaseUnits = onChain + offChain;
     usdmChannelReady = list.some(
       (c: any) => c?.peer_pubkey && (c.is_usable ?? c.ready) === true &&
-        (c.asset_id ?? null) === usdmAssetId,
+        (c.asset_id ?? null) === effectiveAssetId,
     );
   }
 
@@ -261,14 +329,29 @@ export async function findAssetIdByTicker(
   account: MetevoWallet['account'],
   ticker: string = DEFAULT_USDM_TICKER,
 ): Promise<string | null> {
-  const assets = (await account.listAssets(['Ifa', 'Nia'])) as any;
-  const groups = [assets?.ifa ?? [], assets?.nia ?? []];
-  for (const group of groups) {
-    for (const asset of group) {
-      if (String(asset?.ticker ?? '').toLowerCase() === ticker.toLowerCase()) {
-        return asset.asset_id;
+  try {
+    const assets = (await account.listAssets(['Ifa', 'Nia'])) as any;
+    const groups = [assets?.ifa ?? [], assets?.nia ?? []];
+    for (const group of groups) {
+      for (const asset of group) {
+        if (String(asset?.ticker ?? '').toLowerCase() === ticker.toLowerCase()) {
+          return asset.asset_id;
+        }
       }
     }
+  } catch {
+    /* fall through to channel discovery */
+  }
+  try {
+    const channels = (await account.listChannels()) as any;
+    const list = Array.isArray(channels) ? channels : channels?.channels ?? [];
+    for (const channel of list) {
+      if (typeof channel?.asset_id === 'string' && channel.asset_id.length > 0) {
+        return channel.asset_id;
+      }
+    }
+  } catch {
+    /* ignore */
   }
   return null;
 }
