@@ -18,6 +18,10 @@ describe('QVAC Android native packaging (issue #15)', () => {
 
     expect(appGradle).toContain('stageNdkCxxRuntime');
     expect(appGradle).toContain('**/libc++_shared.so');
+    // The staged directory must be invalidated and cleared when the requested
+    // ABI changes, or x86_64 builds reuse the arm64-only output.
+    expect(appGradle).toContain('inputs.property("activeAbis"');
+    expect(appGradle).toContain('delete(outRoot)');
   });
 
   test('does not patch @qvac/sdk to rewrite linked: addons into file:// .so URLs', () => {

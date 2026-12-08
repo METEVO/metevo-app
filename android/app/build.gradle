@@ -159,9 +159,21 @@ android {
 // libc++_shared.so that lacks this symbol and would otherwise win merge order.
 // Stage the project's NDK libc++_shared.so into :app's jniLibs so it always
 // takes precedence in both debug and release APKs.
+def ndkCxxAbiMap = [
+    'arm64-v8a'  : 'aarch64-linux-android',
+    'armeabi-v7a': 'arm-linux-androideabi',
+    'x86'        : 'i686-linux-android',
+    'x86_64'     : 'x86_64-linux-android',
+]
+def ndkCxxActiveAbis = (findProperty('reactNativeArchitectures') ?: 'arm64-v8a')
+    .toString()
+    .split(',')
+    .collect { it.trim() }
+    .findAll { ndkCxxAbiMap.containsKey(it) }
 def stagedNdkCxxDir = layout.buildDirectory.dir("generated/ndkCxxJniLibs")
 def stageNdkCxxRuntime = tasks.register("stageNdkCxxRuntime") {
     inputs.property("ndkVersion", provider { android.ndkVersion })
+    inputs.property("activeAbis", ndkCxxActiveAbis.join(','))
     outputs.dir(stagedNdkCxxDir)
     doLast {
         def ndkDir = new File(android.sdkDirectory, "ndk/${android.ndkVersion}")
@@ -170,20 +182,11 @@ def stageNdkCxxRuntime = tasks.register("stageNdkCxxRuntime") {
         if (hostDir == null) {
             throw new GradleException("Could not find NDK ${android.ndkVersion} prebuilt toolchain under ${prebuiltDir}")
         }
-        def abiMap = [
-            'arm64-v8a'  : 'aarch64-linux-android',
-            'armeabi-v7a': 'arm-linux-androideabi',
-            'x86'        : 'i686-linux-android',
-            'x86_64'     : 'x86_64-linux-android',
-        ]
-        def activeAbis = (findProperty('reactNativeArchitectures') ?: 'arm64-v8a')
-            .toString()
-            .split(',')
-            .collect { it.trim() }
-            .findAll { abiMap.containsKey(it) }
         def outRoot = stagedNdkCxxDir.get().asFile
-        activeAbis.each { abi ->
-            def triple = abiMap[abi]
+        // Remove stale ABI directories when a repeat build targets a different ABI.
+        delete(outRoot)
+        ndkCxxActiveAbis.each { abi ->
+            def triple = ndkCxxAbiMap[abi]
             def src = new File(hostDir, "sysroot/usr/lib/${triple}/libc++_shared.so")
             if (!src.exists()) {
                 throw new GradleException("Missing NDK libc++_shared.so for ${abi}: ${src}")
