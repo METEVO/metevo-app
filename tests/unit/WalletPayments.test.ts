@@ -174,3 +174,63 @@ describe('mock payment sequence', () => {
     await expect(gateway.checkPayment(submitted.paymentHash as string)).resolves.toBe('settled');
   });
 });
+
+describe('createUsdmLightningInvoice', () => {
+  test('reads rgb_htlc_min_msat from getNodeInfo and passes amountMsat for RGB invoices', async () => {
+    const { createUsdmLightningInvoice } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const account = {
+      getNodeInfo: jest.fn().mockResolvedValue({ rgb_htlc_min_msat: 3_000_000 }),
+      createLightningInvoice: jest.fn().mockResolvedValue({
+        invoice: 'lnbcrt30u1ptestinvoice',
+        payment_hash: PAYMENT_HASH,
+      }),
+    };
+
+    const result = await createUsdmLightningInvoice(account as never, 'rgb:usdm-asset', 200_000_000);
+    expect(account.getNodeInfo).toHaveBeenCalledTimes(1);
+    expect(account.createLightningInvoice).toHaveBeenCalledWith({
+      amountMsat: 3_000_000,
+      expirySec: 3600,
+      assetId: 'rgb:usdm-asset',
+      assetAmount: 200_000_000,
+    });
+    expect(result).toEqual({
+      invoice: 'lnbcrt30u1ptestinvoice',
+      paymentHash: PAYMENT_HASH,
+    });
+  });
+
+  test('falls back to 3_000_000 msat when rgb_htlc_min_msat is missing or below 1000', async () => {
+    const { createUsdmLightningInvoice } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const account = {
+      getNodeInfo: jest.fn().mockResolvedValue({ rgb_htlc_min_msat: 0 }),
+      createLightningInvoice: jest.fn().mockResolvedValue({ invoice: 'lnbcrt30u1pfallback' }),
+    };
+
+    await createUsdmLightningInvoice(account as never, 'rgb:usdm-asset', 100_000_000);
+    expect(account.createLightningInvoice).toHaveBeenCalledWith({
+      amountMsat: 3_000_000,
+      expirySec: 3600,
+      assetId: 'rgb:usdm-asset',
+      assetAmount: 100_000_000,
+    });
+  });
+
+  test('omits amountMsat when no RGB asset is specified', async () => {
+    const { createUsdmLightningInvoice } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const account = {
+      getNodeInfo: jest.fn(),
+      createLightningInvoice: jest.fn().mockResolvedValue({ invoice: 'lnbcrt1pnoasset' }),
+    };
+
+    await createUsdmLightningInvoice(account as never, null, null);
+    expect(account.getNodeInfo).not.toHaveBeenCalled();
+    expect(account.createLightningInvoice).toHaveBeenCalledWith({ expirySec: 3600 });
+  });
+});

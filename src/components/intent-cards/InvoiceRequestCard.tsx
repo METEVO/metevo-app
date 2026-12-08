@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
@@ -73,8 +73,16 @@ export function InvoiceRequestCard({
   const inbox = useInvoiceInbox();
   const { createUsdmInvoice } = useWalletSession();
   const request = parsePayload(payload);
+  const requestId = request?.requestId ?? null;
   const [stage, setStage] = useState<InvoiceRequestStage>('review');
   const [note, setNote] = useState<string | null>(null);
+
+  // When a newer relayed request replaces an open terminal card (sent/declined/error),
+  // reset stage so the new request is presented for review instead of staying hidden.
+  useEffect(() => {
+    setStage('review');
+    setNote(null);
+  }, [requestId]);
 
   useAttentionSignal(stage === 'error');
   // Back on the review leaves only this request unanswered: the payer's own
