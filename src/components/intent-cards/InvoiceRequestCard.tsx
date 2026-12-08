@@ -1,14 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
 import SuccessVoice from '../../assets/voice_success_dark.svg';
+import { ENV } from '../../config/env';
 import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useBackAction } from '../../hooks/useBackAction';
 import { relayErrorMessage, useInvoiceInbox } from '../../hooks/useInvoiceInbox';
+import { useTransferWatcher } from '../../hooks/useTransferWatcher';
 import { useWalletSession } from '../../hooks/useWalletSession';
+import { recordSettledPayment } from '../../services/metevo/paymentJournal';
 import { playTacton } from '../../services/metevo/tacton';
 import { speakAnnouncement } from '../../services/spokenInteraction';
+import { safeWatchPayment } from '../../utils/homePanel';
 import { useAttentionSignal } from '../AttentionSignal';
 import { layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
@@ -71,18 +75,30 @@ export function InvoiceRequestCard({
 }) {
   const styles = useThemedStyles(makeStyles);
   const inbox = useInvoiceInbox();
-  const { createUsdmInvoice } = useWalletSession();
+  const { createUsdmInvoice, wallet } = useWalletSession();
+  const { watchPayment, stopWatching } = useTransferWatcher();
   const request = parsePayload(payload);
   const requestId = request?.requestId ?? null;
   const [stage, setStage] = useState<InvoiceRequestStage>('review');
+  const [received, setReceived] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const activeRequestIdRef = useRef<string | null>(requestId);
+  activeRequestIdRef.current = requestId;
 
   // When a newer relayed request replaces an open terminal card (sent/declined/error),
   // reset stage so the new request is presented for review instead of staying hidden.
   useEffect(() => {
+    stopWatching();
     setStage('review');
+    setReceived(false);
     setNote(null);
-  }, [requestId]);
+  }, [requestId, stopWatching]);
+
+  useEffect(() => {
+    return () => {
+      stopWatching();
+    };
+  }, [stopWatching]);
 
   useAttentionSignal(stage === 'error');
   // Back on the review leaves only this request unanswered: the payer's own
@@ -123,9 +139,34 @@ export function InvoiceRequestCard({
       return;
     }
     setStage('sent');
+    setReceived(false);
     playTacton('success');
     speakAnnouncement('Invoice sent. The money arrives when they pay.');
-  }, [createUsdmInvoice, inbox, request]);
+
+    const paymentHash = created.paymentHash;
+    if (paymentHash !== null) {
+      const watchedRequestId = request.requestId;
+      const watchedAmount = request.amountUsd;
+      const watchedSender = request.senderName;
+      const walletKey = wallet?.nodePubkey ?? 'unavailable';
+      void safeWatchPayment(() => watchPayment(paymentHash)).then((result) => {
+        if (result.status !== 'settled') {
+          return;
+        }
+        void recordSettledPayment({
+          paymentKey: `${ENV.EXPO_PUBLIC_WALLET_MODE}:${walletKey}:received:${paymentHash.toLowerCase()}`,
+          direction: 'received',
+          amountUsdm: watchedAmount,
+          counterparty: watchedSender,
+          channel: 'remote',
+          demo: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock',
+        });
+        if (activeRequestIdRef.current === watchedRequestId) {
+          setReceived(true);
+        }
+      });
+    }
+  }, [createUsdmInvoice, inbox, request, wallet?.nodePubkey, watchPayment]);
 
   const decline = useCallback(async () => {
     setNote(null);
@@ -163,6 +204,24 @@ export function InvoiceRequestCard({
   }
 
   if (stage === 'sent') {
+    const closeSent = () => {
+      stopWatching();
+      onClearIntent?.();
+    };
+    if (received) {
+      return (
+        <View style={styles.centered}>
+          <SuccessVoice width={64} height={64} />
+          <Text style={styles.title}>Money received</Text>
+          <Text style={styles.body}>
+            {request.senderName === null
+              ? `Received ${formatUsd(request.amountUsd)}.`
+              : `Received ${formatUsd(request.amountUsd)} from ${request.senderName}.`}
+          </Text>
+          <ActionButton label="Done" variant="primary" onPress={closeSent} />
+        </View>
+      );
+    }
     return (
       <View style={styles.centered}>
         <SuccessVoice width={64} height={64} />
@@ -171,7 +230,7 @@ export function InvoiceRequestCard({
           {formatUsd(request.amountUsd)} arrives when they pay.
         </Text>
         <Text style={styles.caption}>Waiting is not a receipt.</Text>
-        <ActionButton label="Done" variant="primary" onPress={() => onClearIntent?.()} />
+        <ActionButton label="Done" variant="primary" onPress={closeSent} />
       </View>
     );
   }

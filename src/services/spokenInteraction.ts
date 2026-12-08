@@ -3,6 +3,7 @@ import { UiLanguage } from '../hooks/useWalletSession';
 import { releaseSpeech, synthesizeSpeech } from '../ai/engine/speechEngine';
 import { playWavBytes } from '../ai/engine/speechPlayback';
 import { isAudioEnabled } from './audioPreference';
+import { speakEnglish } from '../utils/speaker';
 import { TTS_SUPERTONIC_LANGUAGES } from '@qvac/sdk';
 
 /**
@@ -26,7 +27,10 @@ export function speakAnnouncement(text: string, language: UiLanguage = 'english'
     return;
   }
   void speak(text, language).catch((error) => {
-    console.warn('[metevo] spoken announcement failed:', error);
+    if (__DEV__) {
+      console.warn('[metevo] QVAC TTS unavailable, falling back to system speech:', error);
+    }
+    speakEnglish(text);
   });
 }
 

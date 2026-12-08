@@ -4,6 +4,10 @@ import { act, create, ReactTestRenderer } from 'react-test-renderer';
 const mockDecline = jest.fn(async () => undefined);
 const mockAccept = jest.fn(async () => undefined);
 const mockDismiss = jest.fn();
+const mockWatchPayment = jest.fn(async () => ({ status: 'settled' as const, transfer: null }));
+const mockStopWatching = jest.fn();
+const mockRecordSettledPayment = jest.fn(async (..._args: unknown[]) => undefined);
+const mockWatcher = { watchPayment: mockWatchPayment, stopWatching: mockStopWatching };
 
 jest.mock('react-native', () => ({ View: 'View', Text: 'Text' }));
 jest.mock('../../src/assets/voice_attention_dark.svg', () => 'AttentionVoice');
@@ -35,8 +39,15 @@ jest.mock('../../src/hooks/useInvoiceInbox', () => ({
 }));
 jest.mock('../../src/hooks/useWalletSession', () => ({
   useWalletSession: () => ({
+    wallet: { nodePubkey: 'alice-pubkey' },
     createUsdmInvoice: jest.fn(async () => ({ invoice: 'lnbcrt1test', paymentHash: 'ab'.repeat(32) })),
   }),
+}));
+jest.mock('../../src/hooks/useTransferWatcher', () => ({
+  useTransferWatcher: () => mockWatcher,
+}));
+jest.mock('../../src/services/metevo/paymentJournal', () => ({
+  recordSettledPayment: (...args: unknown[]) => mockRecordSettledPayment(...args),
 }));
 jest.mock('../../src/services/metevo/tacton', () => ({ playTacton: jest.fn() }));
 jest.mock('../../src/services/spokenInteraction', () => ({ speakAnnouncement: jest.fn() }));
@@ -83,6 +94,36 @@ test('resets terminal declined stage to review when a newer requestId arrives', 
       (node) => (node.type as unknown) === 'ActionButton' && node.props.label === 'Create invoice',
     ),
   ).toBeDefined();
+
+  await act(async () => {
+    tree.unmount();
+  });
+});
+
+test('transitions from Invoice sent to Money received and journals when payment settles', async () => {
+  mockRecordSettledPayment.mockClear();
+  const req = { requestId: 'c'.repeat(64), amountUsd: 3, senderName: 'Bob' };
+
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(React.createElement(InvoiceRequestCard, { payload: req }));
+  });
+  const acceptButton = tree.root.find(
+    (node) => (node.type as unknown) === 'ActionButton' && node.props.label === 'Create invoice',
+  );
+  await act(async () => {
+    await acceptButton.props.onPress();
+  });
+  expect(renderedText(tree)).toContain('Money received');
+  expect(renderedText(tree)).toContain('Received 3.00 USDm from Bob.');
+  expect(mockRecordSettledPayment).toHaveBeenCalledWith(
+    expect.objectContaining({
+      direction: 'received',
+      amountUsdm: 3,
+      counterparty: 'Bob',
+      channel: 'remote',
+    }),
+  );
 
   await act(async () => {
     tree.unmount();

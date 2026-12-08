@@ -160,18 +160,18 @@ export function useAudioRecorder(
     if (typeof levelDb !== 'number') {
       if (!meteringWarnedRef.current) {
         meteringWarnedRef.current = true;
-        // TODO(debug): temporary diagnostics for the missing-metering
-        // investigation on device - remove once metering flows again.
-        console.warn(
-          '[metevo][debug] recorder status while recording:',
-          JSON.stringify({
-            canRecord: recorderState.canRecord,
-            isRecording: recorderState.isRecording,
-            durationMillis: recorderState.durationMillis,
-            hasMetering: typeof recorderState.metering === 'number',
-            url: recorderState.url,
-          }),
-        );
+        if (__DEV__) {
+          console.warn(
+            '[metevo][debug] recorder status while recording:',
+            JSON.stringify({
+              canRecord: recorderState.canRecord,
+              isRecording: recorderState.isRecording,
+              durationMillis: recorderState.durationMillis,
+              hasMetering: typeof recorderState.metering === 'number',
+              url: recorderState.url,
+            }),
+          );
+        }
       }
       return;
     }
