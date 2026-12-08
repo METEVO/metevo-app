@@ -2,16 +2,16 @@ import { AppState } from 'react-native';
 
 import { PaymentValidationError } from './paymentGuard';
 import { ENV } from '../../config/env';
+import { regtestDevHooksEnabled } from '../../config/regtestDev';
 import {
   loadDeviceWalletConfig,
   walletConfigFromDevice,
 } from './deviceConfig';
 import {
-  authenticateToAccessSecrets,
   createWalletEntry,
-  deviceSupportsBiometrics,
   listWallets,
   readWalletMnemonicById,
+  requireOwnerPresence,
   walletExistsOnDevice,
 } from './secure-store';
 import type { StoredWalletMeta } from './wallet-gateway';
@@ -179,17 +179,7 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       progressListener = onProgress;
       try {
         const device = await loadDeviceWalletConfig();
-        const skipRegtestAuth =
-          typeof __DEV__ === 'boolean' && __DEV__ &&
-          ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
-          !ENV.EXPO_PUBLIC_WALLET_AUTH &&
-          Boolean(device.regtestMnemonic);
-        if (!skipRegtestAuth && (ENV.EXPO_PUBLIC_WALLET_AUTH || (await deviceSupportsBiometrics()))) {
-          await authenticateToAccessSecrets('Open your METEVO wallet');
-          console.log('[metevo] openWallet: biometric ok');
-        } else {
-          console.log('[metevo] openWallet: biometrics skipped (regtest/optional auth)');
-        }
+        await requireOwnerPresence('Open your METEVO wallet');
         const mnemonic = await readWalletMnemonicById(walletId);
         if (mnemonic === null) {
           throw new Error('no wallet seed is stored on this device');
@@ -200,8 +190,7 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
           'words',
         );
         const effectiveMnemonic =
-          typeof __DEV__ === 'boolean' && __DEV__ &&
-          ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' && device.regtestMnemonic
+          regtestDevHooksEnabled() && device.regtestMnemonic
             ? device.regtestMnemonic
             : mnemonic;
         console.log(
@@ -211,8 +200,7 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
           device.vssUrl ?? '(disabled)',
         );
         if (
-          typeof __DEV__ === 'boolean' && __DEV__ &&
-          ENV.EXPO_PUBLIC_WALLET_NETWORK === 'regtest' &&
+          regtestDevHooksEnabled() &&
           device.regtestClearFenceOnce === true &&
           device.vssUrl
         ) {

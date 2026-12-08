@@ -4,7 +4,7 @@ jest.mock('expo-file-system/legacy', () => ({
 }));
 jest.mock('../../src/services/metevo/secure-store', () => ({
   SecureWalletStoreError: class SecureWalletStoreError extends Error {},
-  authenticateToAccessSecrets: jest.fn().mockResolvedValue(undefined),
+  requireOwnerPresence: jest.fn().mockResolvedValue(undefined),
   createWalletEntry: jest.fn(async (name: string) => ({
     id: 'w-test',
     name,
@@ -15,7 +15,6 @@ jest.mock('../../src/services/metevo/secure-store', () => ({
     { id: 'w-test', name: 'Everyday wallet', createdAt: new Date().toISOString() },
   ]),
   walletExistsOnDevice: jest.fn().mockResolvedValue(false),
-  deviceSupportsBiometrics: jest.fn().mockResolvedValue(true),
 }));
 
 /** Obviously fake device config; values are test-only, never real. */
@@ -125,7 +124,7 @@ const originalFetch = global.fetch;
 
 beforeEach(() => {
   mockDeviceConfigContent = JSON.stringify(DEVICE_CONFIG_FIXTURE);
-  mockedSecureStore.authenticateToAccessSecrets.mockClear();
+  mockedSecureStore.requireOwnerPresence.mockClear();
   mockedSecureStore.readWalletMnemonicById.mockClear();
   // Scoped stub: jest.restoreAllMocks would also strip the implementations
   // of the global setup-file mocks (Worklet, resolveAssetSource).
@@ -188,7 +187,7 @@ describe('bare gateway ipc bridge', () => {
 
     expect(progressSteps).toContain('connecting-lsp');
     expect(
-      mockedSecureStore.authenticateToAccessSecrets.mock.invocationCallOrder[0],
+      mockedSecureStore.requireOwnerPresence.mock.invocationCallOrder[0],
     ).toBeDefined();
   });
 

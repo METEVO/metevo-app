@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { z } from 'zod';
 
 import { ENV } from '../../config/env';
+import { regtestDevHooksEnabled } from '../../config/regtestDev';
 
 /**
  * Device-provisioned wallet configuration for wdk mode.
@@ -60,11 +61,12 @@ const deviceConfigSchema = z
     vssAllowEmptyRestore: z.boolean().optional(),
     /** Enable trusted no-broadcast virtual channels with the LSP (true by default). */
     enableVirtualChannelsV0: z.boolean().optional(),
-    /** Regtest-only explicit mnemonic override for multi-device VSS restore tests.
-     * Ignored outside regtest. */
+    /** Dev regtest builds only: explicit mnemonic override for multi-device VSS
+     * restore tests. Rejected in release builds and outside regtest. */
     regtestMnemonic: z.string().min(1).optional(),
-    /** Regtest-only one-shot flag to take over a stale VSS fence on a clean device
-     * during automated migration tests. Ignored outside regtest. */
+    /** Dev regtest builds only: one-shot flag to take over a stale VSS fence on
+     * a clean device during automated migration tests. Rejected in release
+     * builds and outside regtest. */
     regtestClearFenceOnce: z.boolean().optional(),
   })
   .strict();
@@ -105,7 +107,22 @@ export async function loadDeviceWalletConfig(): Promise<DeviceWalletConfig> {
       `the provisioned device wallet configuration is invalid:\n${details}`,
     );
   }
+  assertNoDevOverridesOutsideRegtestDev(parsed.data);
   return parsed.data;
+}
+
+function assertNoDevOverridesOutsideRegtestDev(config: DeviceWalletConfig): void {
+  if (regtestDevHooksEnabled()) {
+    return;
+  }
+  const hookFields = (['regtestMnemonic', 'regtestClearFenceOnce'] as const).filter(
+    (field) => config[field] !== undefined,
+  );
+  if (hookFields.length > 0) {
+    throw new WalletConfigError(
+      `the device wallet configuration uses regtest dev-only fields (${hookFields.join(', ')}) which are disabled in this build`,
+    );
+  }
 }
 
 /** The full wallet-node configuration, ready to pass across the IPC bridge

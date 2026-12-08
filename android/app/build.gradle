@@ -124,6 +124,10 @@ android {
             // see https://reactnative.dev/docs/signed-apk-android.
             signingConfig signingConfigs.debug
             if (findProperty('metevo.regtestDebuggable')?.toString()?.toBoolean()) {
+                def walletNetwork = System.getenv('EXPO_PUBLIC_WALLET_NETWORK') ?: 'regtest'
+                if (walletNetwork != 'regtest') {
+                    throw new GradleException("metevo.regtestDebuggable is regtest-only, not ${walletNetwork}")
+                }
                 debuggable true
             }
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
