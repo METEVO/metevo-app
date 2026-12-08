@@ -55,7 +55,7 @@ Financial-inclusion tools often fail because they replicate desktop paradigms on
 
 ### Run it: two phones on a local regtest network
 
-Each phone is backed by its own [rgb-lightning-node](https://github.com/RGB-Tools/rgb-lightning-node) (RLN) daemon, reached over its REST API (`EXPO_PUBLIC_WALLET_MODE=remote`). Both nodes, the bitcoind/electrs chain backend and the RGB proxy run in Docker. The app talks to the wallet only through `WalletSessionGateway`. Moving to the on-device node later (`EXPO_PUBLIC_WALLET_MODE=wdk`) changes the env only, not the screens.
+The quickstart uses `remote`: each phone is backed by its own [rgb-lightning-node](https://github.com/RGB-Tools/rgb-lightning-node) (RLN) daemon, reached over its REST API (`EXPO_PUBLIC_WALLET_MODE=remote`). Both nodes, the bitcoind/electrs chain backend and the RGB proxy run in Docker. The on-device Bare path is `wdk` + `bare` (the node runs in a native Bare worklet) and requires a custom native APK, not Expo Go. The app talks to the wallet only through `WalletSessionGateway`, so switching the env changes no screens.
 
 The app boots straight into the home shell: there is no sign-in and no wallet creation. The wallet connects by itself on launch (biometrics are opt-in via `EXPO_PUBLIC_WALLET_AUTH`) and the English QVAC voice agent (Whisper + Qwen, driven by `src/ai/qvacRuntime.ts`) loads its models in the background — speak after the mic button becomes active.
 
@@ -63,7 +63,7 @@ The app boots straight into the home shell: there is no sign-in and no wallet cr
 | --- | --- | --- |
 | `mock` | nowhere (simulated) | Expo Go UI demos |
 | `remote` | the RLN daemon | real payments today, two phones on regtest |
-| `wdk` | the phone (WDK + Bare worklet) | on-device node, pending the upstream Android fix |
+| `wdk` | the phone (WDK + Bare worklet) | on-device Bare worklet; requires a native APK |
 
 #### Prerequisites
 
@@ -122,6 +122,8 @@ EXPO_PUBLIC_WALLET_NETWORK=regtest
 ```
 
 `3101` is the port the phone-side `adb reverse` listens on (step 3), so the URL and the reverse line must match.
+
+This example uses `remote`. For the on-device Bare path, set `EXPO_PUBLIC_WALLET_MODE=wdk` and `EXPO_PUBLIC_WALLET_TRANSPORT=bare` in `.env.example`, build the native APK, and push the device config.
 
 Both phones use the same URL. `adb reverse` decides which node each one reaches. Build and install the debug APK on both devices:
 
@@ -245,7 +247,7 @@ The node holds the keys, so anyone who can reach its API controls the wallet.
 > [!WARNING]
 > These constraints apply to the hackathon build.
 
-- **No Offline Support.** We could not run the RGB Lightning nodes directly inside the smartphone during the hackathon, because of technical and architectural constraints: the on-device node (WDK RGB Lightning in a Bare worklet) does not run reliably on Android yet. Each phone therefore talks to its own rgb-lightning-node server over REST (`EXPO_PUBLIC_WALLET_MODE=remote`) and needs a connection to it; when the node is unreachable the app shows the last known balances and disables payments until it is back.
+- **No Offline Support.** The quickstart uses `remote`: each phone talks to its own rgb-lightning-node server over REST (`EXPO_PUBLIC_WALLET_MODE=remote`). The on-device Bare path is available via `wdk` + `bare` with a custom native APK. Neither path works offline: the wallet needs connectivity to the configured LSP/indexer, and when the node is unreachable the app shows the last known balances and disables payments until it is back.
 - **In-app relay notifications only.** An invoice request reaches the recipient while the wallet app is open (3 s poll); there is no push notification or foreground service yet. The relay also uses one shared demo bearer token for every wallet, so it is meant for the demo LAN — production needs per-wallet tokens and sender authentication (see `docs/invoice-relay.md`).
 - **No Swap Support.** Swap functionality is not implemented yet. Future work: connect the LSP (Lightning Service Provider, our `utexo-lsp` fork) to the swap mechanism, so USDm and BTC can be swapped over the same channels.
 

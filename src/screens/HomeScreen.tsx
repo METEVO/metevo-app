@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 
 import { BalancesCard } from '../components/BalancesCard';
 import { AttentionSignalProvider, useAttentionActive } from '../components/AttentionSignal';
@@ -21,7 +21,6 @@ import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
 import { WalletSession, useWalletSession } from '../hooks/useWalletSession';
 import { pickHomePanel } from '../utils/homePanel';
 import { formatSats, formatUsdmBalance, usdmBaseUnitsToUsd } from '../utils/balanceFormat';
-import { wasmCall } from '../services/metevo/wasmBridge';
 import { archiveRecording } from '../utils/recordingArchive';
 import { pendingHomeEvent } from '../utils/pendingHomeEvent';
 
@@ -168,30 +167,12 @@ function HomeShell({ session }: { session: WalletSession }) {
 
   return (
     <View style={styles.shell}>
-      <Pressable
-        onLongPress={() => {
-          // Diagnostics only: outbound channel-open probe (header long-press).
-          if (ENV.EXPO_PUBLIC_WALLET_MODE === 'wasm' && process.env.EXPO_PUBLIC_WASM_DIAG === '1') {
-            void wasmCall('openTest').catch(() => {});
-          }
-        }}
-      >
-        <StatusHeader connection={connection} onOpenProfile={() => simulateIntent('profile')} />
-      </Pressable>
-      <Pressable
-        onLongPress={() => {
-          // Diagnostics only: one-shot wallet dump on the balance card.
-          if (ENV.EXPO_PUBLIC_WALLET_MODE === 'wasm' && process.env.EXPO_PUBLIC_WASM_DIAG === '1') {
-            void wasmCall('diagFull').catch(() => {});
-          }
-        }}
-      >
-        <BalancesCard
-          label={attention ? 'Last known balance' : 'Available balance'}
-          usdm={formatUsdmBalance(session.wallet?.balanceUsdmBaseUnits ?? null)}
-          sats={formatSats(session.wallet?.btcSpendableSat ?? null)}
-        />
-      </Pressable>
+      <StatusHeader connection={connection} onOpenProfile={() => simulateIntent('profile')} />
+      <BalancesCard
+        label={attention ? 'Last known balance' : 'Available balance'}
+        usdm={formatUsdmBalance(session.wallet?.balanceUsdmBaseUnits ?? null)}
+        sats={formatSats(session.wallet?.btcSpendableSat ?? null)}
+      />
 
       {/* Above every panel: with a card open, Back still closes it while the
           offline, error, connecting or provisioning panel stands in for it. */}

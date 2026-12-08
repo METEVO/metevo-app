@@ -7,7 +7,7 @@ function issuesFor(env: Record<string, string>): string[] {
     : parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
 }
 
-describe('remote wallet env validation', () => {
+describe('wallet env validation', () => {
   test('remote mode requires a node URL', () => {
     expect(issuesFor({ EXPO_PUBLIC_WALLET_MODE: 'remote' })).toEqual([
       'EXPO_PUBLIC_RLN_NODE_URL: required when EXPO_PUBLIC_WALLET_MODE=remote',
@@ -46,6 +46,15 @@ describe('remote wallet env validation', () => {
   test('an empty optional peer URI counts as unset, a malformed one fails', () => {
     expect(issuesFor({ EXPO_PUBLIC_RLN_PEER_URI: '' })).toEqual([]);
     expect(issuesFor({ EXPO_PUBLIC_RLN_PEER_URI: 'not-a-peer' })).toHaveLength(1);
+  });
+
+  test('wasm mode is no longer accepted', () => {
+    const parsed = appEnvSchema.safeParse({ EXPO_PUBLIC_WALLET_MODE: 'wasm' });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues).toHaveLength(1);
+      expect(parsed.error.issues[0].path).toEqual(['EXPO_PUBLIC_WALLET_MODE']);
+    }
   });
 
   test('wallet biometrics default to off (the remote node holds the keys)', () => {
