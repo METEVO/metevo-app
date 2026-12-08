@@ -220,6 +220,24 @@ describe('createUsdmLightningInvoice', () => {
     });
   });
 
+  test('decodes paymentHash via decodeInvoice when createLightningInvoice omits payment_hash', async () => {
+    const { createUsdmLightningInvoice } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const account = {
+      getNodeInfo: jest.fn().mockResolvedValue({ rgb_htlc_min_msat: 3_000_000 }),
+      createLightningInvoice: jest.fn().mockResolvedValue({ invoice: 'lnbcrt30u1ponlyinvoice' }),
+      decodeInvoice: jest.fn().mockResolvedValue({ payment_hash: PAYMENT_HASH }),
+    };
+
+    const result = await createUsdmLightningInvoice(account as never, 'rgb:usdm-asset', 100_000_000);
+    expect(account.decodeInvoice).toHaveBeenCalledWith('lnbcrt30u1ponlyinvoice');
+    expect(result).toEqual({
+      invoice: 'lnbcrt30u1ponlyinvoice',
+      paymentHash: PAYMENT_HASH,
+    });
+  });
+
   test('omits amountMsat when no RGB asset is specified', async () => {
     const { createUsdmLightningInvoice } = jest.requireActual(
       '../../src/services/metevo/wallet',

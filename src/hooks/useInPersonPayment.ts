@@ -12,6 +12,7 @@ import {
   planPaymentRoute,
 } from '../services/metevo/offlineChannel';
 import { playTacton } from '../services/metevo/tacton';
+import { safeWatchPayment } from '../utils/homePanel';
 import { speakAnnouncement } from '../services/spokenInteraction';
 import {
   getLocalLink,
@@ -55,7 +56,7 @@ export interface InPersonProposal {
 
 const NFC_READ_TIMEOUT_MS = 30_000;
 const USDM_BASE_UNITS_PER_USD = 10 ** 8;
-const GROUP_JOIN_TIMEOUT_MS = 15_000;
+const GROUP_JOIN_TIMEOUT_MS = 30_000;
 const INVOICE_FETCH_TIMEOUT_MS = 10_000;
 
 export function useInPersonPayment() {
@@ -232,7 +233,7 @@ export function useInPersonPayment() {
       enterStage('unknown');
       return;
     }
-    const result = await watcher.watchPayment(paymentHash);
+    const result = await safeWatchPayment(() => watcher.watchPayment(paymentHash));
     if (result.status === 'settled') {
       if (proposal.decoded.assetAmount !== null) {
         void recordSettledPayment({

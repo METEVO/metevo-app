@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  AppState,
+  PermissionsAndroid,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
 import SuccessVoice from '../../assets/voice_success_dark.svg';
@@ -20,6 +29,27 @@ import { scale, layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
 import { receiveBackAction, type ReceiveStage } from '../../utils/cardBackActions';
 import { useAttentionSignal } from '../AttentionSignal';
+
+/** Requests the runtime Wi-Fi Direct permission on Android before forming a group. */
+async function ensureLocalLinkPermission(): Promise<void> {
+  if (Platform.OS !== 'android') {
+    return;
+  }
+  const api = typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version);
+  const permission = (
+    api >= 33
+      ? 'android.permission.NEARBY_WIFI_DEVICES'
+      : PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION
+  ) as import('react-native').Permission;
+  const already = await PermissionsAndroid.check(permission);
+  if (already) {
+    return;
+  }
+  const granted = await PermissionsAndroid.request(permission);
+  if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+    throw new Error('Wi-Fi Direct permission was not granted.');
+  }
+}
 
 /** The request amount when the voice command named none. */
 const DEFAULT_AMOUNT_USD = 20;
@@ -237,17 +267,23 @@ export function ReceiveRequestCard({
     const link = getLocalLink();
     linkRef.current = link;
     try {
+      await ensureLocalLinkPermission();
+      if (cancelledRef.current) return;
       const { sessionId, passphrase } = await generateLocalLinkSecrets();
       if (cancelledRef.current) return;
-      await link.startTagEmulation({
-        ssid: `DIRECT-metevo-${sessionId.slice(0, 4)}`,
-        password: passphrase,
-        sessionId,
-      });
-      if (cancelledRef.current) return;
-      await link.startGroup(48_444);
+      const group = await link.startGroup(48_444);
       if (cancelledRef.current) return;
       const { invoice, paymentHash } = await createUsdmInvoice(amountBaseUnits);
+      if (cancelledRef.current) return;
+      await link.startTagEmulation({
+        ssid:
+          group.ssid && group.ssid.length > 0
+            ? group.ssid
+            : `DIRECT-metevo-${sessionId.slice(0, 4)}`,
+        password:
+          group.password && group.password.length > 0 ? group.password : passphrase,
+        sessionId,
+      });
       if (cancelledRef.current) return;
       await link.serveInvoice({ sessionId, invoice });
       if (cancelledRef.current) return;

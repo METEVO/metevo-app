@@ -314,7 +314,17 @@ export async function createUsdmLightningInvoice(
   if (invoice.length === 0) {
     throw new Error('createLightningInvoice returned no invoice');
   }
-  const paymentHash = String(response?.payment_hash ?? response?.paymentHash ?? '');
+  let paymentHash = String(response?.payment_hash ?? response?.paymentHash ?? '');
+  if (paymentHash.length === 0 && typeof account.decodeInvoice === 'function') {
+    // Bare RLN's createLightningInvoice returns only { invoice }; decode it so
+    // the receiver's payment watcher tracks the LN paymentHash instead of
+    // falling back to on-chain RGB transfer polling.
+    const decoded = (await account.decodeInvoice(invoice)) as
+      | Record<string, unknown>
+      | null
+      | undefined;
+    paymentHash = String(decoded?.payment_hash ?? decoded?.paymentHash ?? '');
+  }
   return {
     invoice,
     paymentHash: paymentHash.length > 0 ? paymentHash : null,

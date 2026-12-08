@@ -12,14 +12,23 @@ import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.PrintWriter
+import java.net.BindException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.SocketFactory
+
+/** Credentials of the live Android Wi-Fi Direct group created by the receiver. */
+data class FormedLocalLinkGroup(
+    val ssid: String,
+    val passphrase: String,
+)
 
 /**
  * Owns the receiver-side hardware lifecycle: the Wi-Fi Direct group (the
@@ -44,43 +53,84 @@ class MetevoLocalLinkServer(private val context: Context) {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var groupFormed = false
 
-    /** Creates the Wi-Fi Direct group and waits until it is formed. */
-    fun createGroup(timeoutMs: Long): Boolean {
-        manager.createGroup(channel, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                Log.d(TAG, "Wi-Fi Direct group creation started")
-            }
-
-            override fun onFailure(reason: Int) {
-                Log.w(TAG, "Wi-Fi Direct group creation failed: $reason")
-            }
+    /** Creates the Wi-Fi Direct group and waits until its SSID and passphrase are ready. */
+    fun createGroup(timeoutMs: Long): FormedLocalLinkGroup? {
+        // Clear any lingering P2P group from a previous session so createGroup does not hit BUSY (2).
+        val clearLatch = CountDownLatch(1)
+        manager.removeGroup(channel, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() { clearLatch.countDown() }
+            override fun onFailure(reason: Int) { clearLatch.countDown() }
         })
-        // The group needs a moment to negotiate; poll the group info.
+        clearLatch.await(1_000L, TimeUnit.MILLISECONDS)
+
+        val busyRetry = AtomicReference<Boolean>(false)
+        fun requestCreate() {
+            manager.createGroup(channel, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    Log.d(TAG, "Wi-Fi Direct group creation started")
+                }
+
+                override fun onFailure(reason: Int) {
+                    Log.w(TAG, "Wi-Fi Direct group creation failed: $reason")
+                    if (reason == WifiP2pManager.BUSY) {
+                        busyRetry.set(true)
+                    }
+                }
+            })
+        }
+        requestCreate()
+        // The group needs a moment to negotiate; poll group info until SSID and passphrase exist.
         val deadline = System.currentTimeMillis() + timeoutMs
+        var retriedBusy = false
         while (System.currentTimeMillis() < deadline) {
-            val formed = AtomicReference<Boolean>(null)
-            manager.requestGroupInfo(channel) { group: WifiP2pGroup? ->
-                groupFormed = group != null
-                formed.set(group != null)
+            if (busyRetry.getAndSet(false) && !retriedBusy) {
+                retriedBusy = true
+                Thread.sleep(600)
+                requestCreate()
             }
-            if (formed.get() == true) {
-                return true
+            val infoRef = AtomicReference<FormedLocalLinkGroup?>(null)
+            val latch = CountDownLatch(1)
+            manager.requestGroupInfo(channel) { group: WifiP2pGroup? ->
+                val ssid = group?.networkName
+                val pass = group?.passphrase
+                if (!ssid.isNullOrEmpty() && !pass.isNullOrEmpty()) {
+                    groupFormed = true
+                    infoRef.set(FormedLocalLinkGroup(ssid, pass))
+                }
+                latch.countDown()
+            }
+            latch.await(1_000L, TimeUnit.MILLISECONDS)
+            val formed = infoRef.get()
+            if (formed != null) {
+                return formed
             }
             Thread.sleep(250)
         }
-        return groupFormed
+        return null
     }
 
-    /** Opens the invoice socket server on the P2P interface. */
+    /** Opens the invoice socket server on the P2P interface (retries briefly while 192.168.49.1 comes up). */
     @Throws(IOException::class)
     fun startSocketServer(port: Int) {
         check(serverSocket == null) { "socket server already running" }
-        val socket = ServerSocket(port, 8, InetAddress.getByName(GROUP_OWNER_ADDRESS))
-        serverSocket = socket
+        val bindAddress = InetAddress.getByName(GROUP_OWNER_ADDRESS)
+        var socket: ServerSocket? = null
+        var lastError: IOException? = null
+        for (attempt in 0 until 8) {
+            try {
+                socket = ServerSocket(port, 8, bindAddress)
+                break
+            } catch (cause: BindException) {
+                lastError = cause
+                Thread.sleep(250)
+            }
+        }
+        val opened = socket ?: throw (lastError ?: IOException("could not bind $GROUP_OWNER_ADDRESS:$port"))
+        serverSocket = opened
         executor.execute {
-            while (!socket.isClosed) {
+            while (!opened.isClosed) {
                 try {
-                    val client = socket.accept()
+                    val client = opened.accept()
                     executor.execute { serveClient(client) }
                 } catch (ignored: IOException) {
                     // Socket closed by stop(): the loop exits.
@@ -132,21 +182,26 @@ class MetevoLocalLinkServer(private val context: Context) {
             .build()
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .setNetworkSpecifier(specifier)
             .build()
         val result = AtomicReference<Boolean>(null)
+        val latch = CountDownLatch(1)
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 acquiredNetwork.set(network)
                 result.set(true)
+                latch.countDown()
             }
 
             override fun onUnavailable() {
                 result.set(false)
+                latch.countDown()
             }
         }
         networkCallback = callback
         connectivity.requestNetwork(request, callback, timeoutMs.toInt())
+        latch.await(timeoutMs + 2_000L, TimeUnit.MILLISECONDS)
         return result.get() == true
     }
 
