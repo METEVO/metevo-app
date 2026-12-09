@@ -21,6 +21,7 @@ import {
   localLinkFetchInvoiceProtocol,
 } from '../services/localelink';
 import { readLocalLinkCredentials } from '../services/localelink';
+import { ensureLocalLinkPermission } from '../services/localelink/permissions';
 import { useKeepScreenOn } from './useKeepScreenOn';
 import { useTransferWatcher } from './useTransferWatcher';
 import { useWalletSession } from './useWalletSession';
@@ -109,6 +110,9 @@ export function useInPersonPayment() {
           'NFC requires the debug APK build with the native local-link module',
         );
       }
+      // Wi-Fi Direct is used after the tap; request the runtime permission
+      // before scanning so a clean install can join the receiver's group.
+      await ensureLocalLinkPermission();
       const credentials = await readLocalLinkCredentials(NFC_READ_TIMEOUT_MS);
 
       // 2. Join the receiver's 2.4 GHz group.

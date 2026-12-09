@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
-  PermissionsAndroid,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -22,6 +20,7 @@ import { useTransferWatcher } from '../../hooks/useTransferWatcher';
 import { useWalletSession } from '../../hooks/useWalletSession';
 import { ENV } from '../../config/env';
 import { getLocalLink, isLocalLinkNative } from '../../services/localelink';
+import { ensureLocalLinkPermission } from '../../services/localelink/permissions';
 import { recordSettledPayment, type PaymentChannel } from '../../services/metevo/paymentJournal';
 import { isReceiveOfAmount } from '../../services/metevo/transferWatcher';
 import { metevoDesignTokens } from '../../design/designTokens';
@@ -29,27 +28,6 @@ import { scale, layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
 import { receiveBackAction, type ReceiveStage } from '../../utils/cardBackActions';
 import { useAttentionSignal } from '../AttentionSignal';
-
-/** Requests the runtime Wi-Fi Direct permission on Android before forming a group. */
-async function ensureLocalLinkPermission(): Promise<void> {
-  if (Platform.OS !== 'android') {
-    return;
-  }
-  const api = typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version);
-  const permission = (
-    api >= 33
-      ? 'android.permission.NEARBY_WIFI_DEVICES'
-      : PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION
-  ) as import('react-native').Permission;
-  const already = await PermissionsAndroid.check(permission);
-  if (already) {
-    return;
-  }
-  const granted = await PermissionsAndroid.request(permission);
-  if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-    throw new Error('Wi-Fi Direct permission was not granted.');
-  }
-}
 
 /** The request amount when the voice command named none. */
 const DEFAULT_AMOUNT_USD = 20;
