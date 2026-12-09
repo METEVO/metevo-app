@@ -9,9 +9,14 @@ import { InPersonPaymentCard } from './InPersonPaymentCard';
 import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useBackAction } from '../../hooks/useBackAction';
 import { usePaymentFlow } from '../../hooks/usePaymentFlow';
+import { useWalletSession } from '../../hooks/useWalletSession';
 import { sendPaymentBackAction } from '../../utils/cardBackActions';
 import { StoredContact, listContacts } from '../../services/metevo/contacts';
-import { paymentMessage, parseWholeUsdm } from '../../services/metevo/paymentMessages';
+import {
+  lowBalanceWarning,
+  paymentMessage,
+  parseWholeUsdm,
+} from '../../services/metevo/paymentMessages';
 import {
   PaymentVoiceIntent,
   parseVoicePaymentIntent,
@@ -71,11 +76,17 @@ function TapSendSetup({
   onPayInPerson: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
+  const { wallet } = useWalletSession();
   const [contacts, setContacts] = useState<StoredContact[] | null>(null);
   const [recipient, setRecipient] = useState<string | null>(null);
   const [amountDraft, setAmountDraft] = useState('');
   const [rejection, setRejection] = useState<string | null>(null);
   useBackAction(recipient === null ? null : () => setRecipient(null));
+  const draftAmount = parseWholeUsdm(amountDraft);
+  const draftBalanceWarning =
+    draftAmount === null
+      ? null
+      : lowBalanceWarning(draftAmount, wallet?.balanceUsdmBaseUnits ?? null);
 
   useEffect(() => {
     let alive = true;
@@ -159,10 +170,15 @@ function TapSendSetup({
           value={amountDraft}
           onChangeText={setAmountDraft}
           keyboardType="number-pad"
+          returnKeyType="done"
+          onSubmitEditing={submitAmount}
           accessibilityLabel={`Amount in USDm for ${recipient}`}
           autoFocus
         />
         <Text style={styles.caption}>Whole dollars only for now.</Text>
+        {draftBalanceWarning !== null && (
+          <Text style={styles.rejection}>{draftBalanceWarning}</Text>
+        )}
         {rejection !== null && <Text style={styles.rejection}>{rejection}</Text>}
       </View>
       <View style={styles.actions}>

@@ -141,7 +141,15 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       pendingRequest.reject(new PaymentValidationError(String(frame.error ?? 'worklet error')));
     } else {
       const error = new Error(String(frame.error ?? 'worklet error'));
-      const errorName = frame.errorName ?? frame.errorCode;
+      // The worklet sends errorName: 'Error' as a fallback alongside classified
+      // errorCode values (WalletVssFenceError, WalletVssUnreachableError,
+      // WalletStateCorruptedError); preserve errorCode whenever errorName is generic.
+      const errorName =
+        typeof frame.errorName === 'string' &&
+        frame.errorName.length > 0 &&
+        frame.errorName !== 'Error'
+          ? frame.errorName
+          : frame.errorCode;
       if (typeof errorName === 'string' && errorName.length > 0) {
         error.name = errorName;
       }

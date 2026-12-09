@@ -73,7 +73,7 @@ class MetevoLocalLinkModule(private val reactContext: ReactApplicationContext) :
             }
             val link = server ?: MetevoLocalLinkServer(reactContext).also { server = it }
             val formed = link.createGroup(15_000)
-            if (!formed) {
+            if (formed == null) {
                 promise.reject("EGROUP", "the Wi-Fi Direct group did not form in time")
                 return
             }
@@ -81,6 +81,8 @@ class MetevoLocalLinkModule(private val reactContext: ReactApplicationContext) :
             val map: WritableMap = Arguments.createMap()
             map.putString("ownerAddress", MetevoLocalLinkServer.GROUP_OWNER_ADDRESS)
             map.putInt("port", port)
+            map.putString("ssid", formed.ssid)
+            map.putString("password", formed.passphrase)
             promise.resolve(map)
         } catch (cause: Exception) {
             promise.reject("EGROUP", "startGroup failed", cause)
@@ -148,12 +150,17 @@ class MetevoLocalLinkModule(private val reactContext: ReactApplicationContext) :
                     promise.resolve(
                         Base64.encodeToString(frame, Base64.NO_WRAP),
                     )
+                } catch (cause: java.io.IOException) {
+                    // Brief NFC alignment brushes throw TagLostException/IOException;
+                    // keep reader mode active until timeout so the user can hold the phones still.
+                    android.util.Log.d("MetevoLocalLink", "transient NFC read failure, waiting for steady tap: ${cause.message}")
                 } catch (cause: Exception) {
+                    android.util.Log.w("MetevoLocalLink", "reading the METEVO tag failed: ${cause.message}", cause)
                     if (!settled) {
                         settled = true
                         mainHandler.removeCallbacks(timeoutRunnable)
                         disableReaderMode(adapter)
-                        promise.reject("ENFC", "reading the METEVO tag failed", cause)
+                        promise.reject("ENFC", cause.message ?: "reading the METEVO tag failed", cause)
                     }
                 } finally {
                     try {

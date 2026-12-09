@@ -11,6 +11,8 @@ import { LocalLinkCredentials } from './localLinkFrame';
 export interface LocalLinkGroup {
   ownerAddress: string;
   port: number;
+  ssid?: string;
+  password?: string;
 }
 
 export interface LocalLink {

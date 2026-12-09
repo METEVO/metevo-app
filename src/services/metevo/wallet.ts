@@ -279,19 +279,33 @@ export async function refreshWalletTransfers(
   return mapped;
 }
 
+/** Fallback HTLC minimum (msat) when node info omits rgb_htlc_min_msat; RLN rejects RGB invoices below 1000 msat. */
+const DEFAULT_RGB_HTLC_MIN_MSAT = 3_000_000;
+
 /**
  * Creates the receiver's USDm Lightning invoice (the payer pays it over
- * the LSP channel or a direct one). With an amount the invoice pins the
- * asset amount (and lets the node derive the msat demand); without one it
- * stays amount-free (blind receive). Uses the verified camelCase request
- * shape { expirySec, assetId?, assetAmount? } of the WDK account.
+ * the LSP channel or a direct one). With an asset, RLN requires amt_msat
+ * at or above rgb_htlc_min_msat (at least 1000 msat); read it from the
+ * node's own info just like remoteRlnGateway. Uses the verified camelCase
+ * request shape { amountMsat?, expirySec, assetId?, assetAmount? } of the
+ * WDK account.
  */
 export async function createUsdmLightningInvoice(
   account: MetevoWallet['account'],
   usdmAssetId: string | null,
   amountBaseUnits: number | null,
 ): Promise<{ invoice: string; paymentHash: string | null }> {
+  let amountMsat: number | undefined;
+  if (usdmAssetId !== null) {
+    const info =
+      typeof account.getNodeInfo === 'function'
+        ? ((await account.getNodeInfo()) as Record<string, unknown> | null | undefined)
+        : undefined;
+    const rawMin = Number(info?.rgb_htlc_min_msat ?? info?.rgbHtlcMinMsat);
+    amountMsat = Number.isFinite(rawMin) && rawMin >= 1000 ? rawMin : DEFAULT_RGB_HTLC_MIN_MSAT;
+  }
   const response = (await account.createLightningInvoice({
+    ...(amountMsat !== undefined ? { amountMsat } : {}),
     expirySec: 3600,
     ...(usdmAssetId !== null ? { assetId: usdmAssetId } : {}),
     ...(amountBaseUnits !== null ? { assetAmount: amountBaseUnits } : {}),
@@ -300,7 +314,17 @@ export async function createUsdmLightningInvoice(
   if (invoice.length === 0) {
     throw new Error('createLightningInvoice returned no invoice');
   }
-  const paymentHash = String(response?.payment_hash ?? response?.paymentHash ?? '');
+  let paymentHash = String(response?.payment_hash ?? response?.paymentHash ?? '');
+  if (paymentHash.length === 0 && typeof account.decodeInvoice === 'function') {
+    // Bare RLN's createLightningInvoice returns only { invoice }; decode it so
+    // the receiver's payment watcher tracks the LN paymentHash instead of
+    // falling back to on-chain RGB transfer polling.
+    const decoded = (await account.decodeInvoice(invoice)) as
+      | Record<string, unknown>
+      | null
+      | undefined;
+    paymentHash = String(decoded?.payment_hash ?? decoded?.paymentHash ?? '');
+  }
   return {
     invoice,
     paymentHash: paymentHash.length > 0 ? paymentHash : null,

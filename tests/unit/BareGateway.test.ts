@@ -285,8 +285,32 @@ describe('bare gateway ipc bridge', () => {
      error: 'insufficient funds',
      errorName: 'InsufficientFunds',
    });
-   await expect(insufficient).rejects.toMatchObject({
-     name: 'InsufficientFunds',
-     message: 'insufficient funds',
-   });
- });
+    await expect(insufficient).rejects.toMatchObject({
+      name: 'InsufficientFunds',
+      message: 'insufficient funds',
+    });
+
+    // The worklet emits errorName: 'Error' alongside classified errorCode values
+    // (WalletVssFenceError, WalletVssUnreachableError, WalletStateCorruptedError).
+    // The gateway must preserve errorCode instead of letting generic 'Error' win.
+    for (const errorCode of [
+      'WalletVssFenceError',
+      'WalletVssUnreachableError',
+      'WalletStateCorruptedError',
+    ]) {
+      const opening = gateway.openWallet('w-test', () => undefined);
+      await flushMicrotasks();
+      const openReq = JSON.parse(worklet.written[worklet.written.length - 1]);
+      emitFromWorklet(worklet, {
+        id: openReq.id,
+        ok: false,
+        error: `simulated ${errorCode}`,
+        errorName: 'Error',
+        errorCode,
+      });
+      await expect(opening).rejects.toMatchObject({
+        name: errorCode,
+        message: `simulated ${errorCode}`,
+      });
+    }
+  });

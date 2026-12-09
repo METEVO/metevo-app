@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  AppState,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
 import SuccessVoice from '../../assets/voice_success_dark.svg';
@@ -13,6 +20,7 @@ import { useTransferWatcher } from '../../hooks/useTransferWatcher';
 import { useWalletSession } from '../../hooks/useWalletSession';
 import { ENV } from '../../config/env';
 import { getLocalLink, isLocalLinkNative } from '../../services/localelink';
+import { ensureLocalLinkPermission } from '../../services/localelink/permissions';
 import { recordSettledPayment, type PaymentChannel } from '../../services/metevo/paymentJournal';
 import { isReceiveOfAmount } from '../../services/metevo/transferWatcher';
 import { metevoDesignTokens } from '../../design/designTokens';
@@ -237,17 +245,23 @@ export function ReceiveRequestCard({
     const link = getLocalLink();
     linkRef.current = link;
     try {
+      await ensureLocalLinkPermission();
+      if (cancelledRef.current) return;
       const { sessionId, passphrase } = await generateLocalLinkSecrets();
       if (cancelledRef.current) return;
-      await link.startTagEmulation({
-        ssid: `DIRECT-metevo-${sessionId.slice(0, 4)}`,
-        password: passphrase,
-        sessionId,
-      });
-      if (cancelledRef.current) return;
-      await link.startGroup(48_444);
+      const group = await link.startGroup(48_444);
       if (cancelledRef.current) return;
       const { invoice, paymentHash } = await createUsdmInvoice(amountBaseUnits);
+      if (cancelledRef.current) return;
+      await link.startTagEmulation({
+        ssid:
+          group.ssid && group.ssid.length > 0
+            ? group.ssid
+            : `DIRECT-metevo-${sessionId.slice(0, 4)}`,
+        password:
+          group.password && group.password.length > 0 ? group.password : passphrase,
+        sessionId,
+      });
       if (cancelledRef.current) return;
       await link.serveInvoice({ sessionId, invoice });
       if (cancelledRef.current) return;

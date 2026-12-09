@@ -12,6 +12,7 @@ import {
   planPaymentRoute,
 } from '../services/metevo/offlineChannel';
 import { playTacton } from '../services/metevo/tacton';
+import { safeWatchPayment } from '../utils/homePanel';
 import { speakAnnouncement } from '../services/spokenInteraction';
 import {
   getLocalLink,
@@ -20,6 +21,7 @@ import {
   localLinkFetchInvoiceProtocol,
 } from '../services/localelink';
 import { readLocalLinkCredentials } from '../services/localelink';
+import { ensureLocalLinkPermission } from '../services/localelink/permissions';
 import { useKeepScreenOn } from './useKeepScreenOn';
 import { useTransferWatcher } from './useTransferWatcher';
 import { useWalletSession } from './useWalletSession';
@@ -55,7 +57,7 @@ export interface InPersonProposal {
 
 const NFC_READ_TIMEOUT_MS = 30_000;
 const USDM_BASE_UNITS_PER_USD = 10 ** 8;
-const GROUP_JOIN_TIMEOUT_MS = 15_000;
+const GROUP_JOIN_TIMEOUT_MS = 30_000;
 const INVOICE_FETCH_TIMEOUT_MS = 10_000;
 
 export function useInPersonPayment() {
@@ -108,6 +110,9 @@ export function useInPersonPayment() {
           'NFC requires the debug APK build with the native local-link module',
         );
       }
+      // Wi-Fi Direct is used after the tap; request the runtime permission
+      // before scanning so a clean install can join the receiver's group.
+      await ensureLocalLinkPermission();
       const credentials = await readLocalLinkCredentials(NFC_READ_TIMEOUT_MS);
 
       // 2. Join the receiver's 2.4 GHz group.
@@ -232,7 +237,7 @@ export function useInPersonPayment() {
       enterStage('unknown');
       return;
     }
-    const result = await watcher.watchPayment(paymentHash);
+    const result = await safeWatchPayment(() => watcher.watchPayment(paymentHash));
     if (result.status === 'settled') {
       if (proposal.decoded.assetAmount !== null) {
         void recordSettledPayment({

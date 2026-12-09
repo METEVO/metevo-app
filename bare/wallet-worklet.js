@@ -667,8 +667,12 @@ async function refreshTransfers() {
 }
 
 async function createUsdmInvoice({ amountBaseUnits }) {
+  const { account } = requireOpenWallet()
+  if (!usdmAssetId) {
+    usdmAssetId = await findAssetIdByTicker(account)
+  }
   return createUsdmLightningInvoice(
-    requireOpenWallet().account,
+    account,
     usdmAssetId,
     amountBaseUnits ?? null,
   )
