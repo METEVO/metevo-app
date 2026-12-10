@@ -55,7 +55,9 @@ export function describeInvoiceMismatch(
 ): 'destination' | 'asset' | 'amount' | null {
   const payee = decoded.payeePubkey?.toLowerCase() ?? null;
   const wanted = reviewed.payeePubkey?.toLowerCase() ?? null;
-  if (payee !== null && wanted !== null && payee !== wanted) {
+  if (wanted !== null && payee !== wanted) {
+    // Fail closed: a reviewed destination that the invoice does not name is
+    // not the payment the user confirmed.
     return 'destination';
   }
   if (expectedAssetId !== null && decoded.assetId !== expectedAssetId) {

@@ -2,6 +2,7 @@ import { ENV } from '../config/env';
 import { UiLanguage } from '../hooks/useWalletSession';
 import { releaseSpeech, synthesizeSpeech } from '../ai/engine/speechEngine';
 import { playWavBytes } from '../ai/engine/speechPlayback';
+import { voiceRuntime } from '../ai/qvacRuntime';
 import { isAudioEnabled } from './audioPreference';
 import { speakEnglish } from '../utils/speaker';
 import { TTS_SUPERTONIC_LANGUAGES } from '@qvac/sdk';
@@ -10,10 +11,10 @@ import { TTS_SUPERTONIC_LANGUAGES } from '@qvac/sdk';
  * Insertion seams for the on-device spoken processes.
  *
  * Every UI surface that needs a spoken process calls through this module.
- * `speakAnnouncement` is live: it synthesizes the text on device with the
- * QVAC TTS engine in the session language and plays it. A synthesis or
- * playback failure degrades to silence with a log - the UI text is always
- * the source of truth, speech is an enhancement.
+ * `speakAnnouncement` synthesizes on device with QVAC TTS when the TTS plugin
+ * is bundled, and otherwise uses the system voice. A synthesis or playback
+ * failure degrades to silence with a log - the UI text is always the source
+ * of truth, speech is an enhancement.
  *
  * The spoken option highlight stays a seam until the onboarding voice phase
  * lands; per the design interaction rules, a spoken highlight never selects.
@@ -24,6 +25,12 @@ export type SpokenHighlightListener = (optionIndex: number) => void;
 /** Read one announcement out loud in the current language. */
 export function speakAnnouncement(text: string, language: UiLanguage = 'english'): void {
   if (!isAudioEnabled()) {
+    return;
+  }
+  // This build does not bundle the TTS plugin: go straight to the system
+  // voice instead of attempting a model load that always fails.
+  if (!voiceRuntime.isSupported('tts')) {
+    speakEnglish(text);
     return;
   }
   void speak(text, language).catch((error) => {

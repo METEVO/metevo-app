@@ -35,6 +35,12 @@ describe('payment boundary: a relayed invoice must match the reviewed payment', 
     ).toBe('destination');
   });
 
+  test('rejects an invoice that names no payee when one was reviewed', () => {
+    expect(describeInvoiceMismatch(decoded({ payeePubkey: null }), reviewed, ASSET)).toBe(
+      'destination',
+    );
+  });
+
   test('rejects another asset and a missing asset', () => {
     expect(
       describeInvoiceMismatch(decoded({ assetId: 'rgb:other-asset' }), reviewed, ASSET),

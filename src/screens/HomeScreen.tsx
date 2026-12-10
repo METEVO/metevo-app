@@ -28,7 +28,7 @@ import { pendingHomeEvent } from '../utils/pendingHomeEvent';
  * Main (only) screen. The app opens straight into the connected home shell:
  * the wallet (the Docker regtest node in remote mode) connects by itself on
  * mount and the hold-to-talk voice agent is ready from the first frame.
- * There is no sign-in and no wallet creation.
+ * There is no sign-in and no onboarding; a missing seed is created silently.
  */
 export function HomeScreen() {
   const session = useWalletSession();

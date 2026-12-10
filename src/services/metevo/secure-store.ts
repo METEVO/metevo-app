@@ -88,7 +88,7 @@ export async function requireOwnerPresence(reason: string): Promise<void> {
     await authenticateToAccessSecrets(reason);
     return;
   }
-  if (ENV.EXPO_PUBLIC_WALLET_AUTH || ENV.EXPO_PUBLIC_WALLET_NETWORK !== 'regtest') {
+  if (ENV.EXPO_PUBLIC_WALLET_AUTH || ENV.EXPO_PUBLIC_WALLET_NETWORK !== 'regtest' || !regtestDevHooksEnabled()) {
     throw new SecureWalletStoreError(
       'no biometric hardware or no credentials enrolled; enroll a fingerprint/face or device PIN first',
     );

@@ -260,6 +260,34 @@ describe('bare gateway ipc bridge', () => {
    await expect(receiving).resolves.toEqual({ invoice: 'rgb:invoice', recipientId: 'utxob:recipient' });
  });
 
+ test('refuses a relay invoice that does not match the reviewed payment', async () => {
+   const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
+   const gateway = createBareWalletSessionGateway();
+   const submitted = gateway.submitPayment({
+     invoice: 'lnbcrt1reviewed',
+     expected: { payeePubkey: `02${'ab'.repeat(32)}`, assetAmountBaseUnits: 500_000_000 },
+   });
+   await flushMicrotasks();
+   const worklet = lastWorklet();
+   const requests = worklet.written.map((line) => JSON.parse(line));
+   expect(requests.map((request) => request.method).sort()).toEqual(['decodeInvoice', 'readStatus']);
+   for (const request of requests) {
+     emitFromWorklet(worklet, {
+       id: request.id,
+       ok: true,
+       result:
+         request.method === 'decodeInvoice'
+           ? {
+               payeePubkey: `02${'ab'.repeat(32)}`,
+               assetId: 'rgb:usdm',
+               assetAmount: 900_000_000,
+             }
+           : { usdmAssetId: 'rgb:usdm', nodePubkey: null, btcSpendableSat: 0, balanceUsdmBaseUnits: 0, channelReady: true },
+     });
+   }
+   await expect(submitted).rejects.toBeInstanceOf(PaymentValidationError);
+ });
+
  test('preserves PaymentValidationError and node rejection errorName across IPC', async () => {
    const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
    const gateway = createBareWalletSessionGateway();

@@ -1,7 +1,6 @@
 <div align="center">
 
 <img src="src/assets/logo_lockup_dark.svg" alt="METEVO" height="72" />
-<!-- Project logo slot: add the project-specific logo next to the METEVO lockup. -->
 
 # METEVO
 
@@ -20,7 +19,21 @@
 </div>
 
 ---
-**Contents:** [Overview](#-overview--project-summary) · [Quick Start](#-hackathon-testing--quick-start-guide) · [Limitations](#️-known-limitations--architectural-constraints) · [Previous work](#-previous-work)
+**Contents:** [Origin](#-origin) · [Overview](#-overview--project-summary) · [Quick Start](#-hackathon-testing--quick-start-guide) · [What works](#-what-currently-works) · [What is mocked](#-what-is-currently-mocked) · [Limitations](#️-known-limitations--architectural-constraints) · [Roadmap](#-roadmap) · [Vision](#-vision--mission) · [Previous work](#-previous-work)
+
+## 🌍 Origin
+
+METEVO was born at the **Agentic Dollars Hackathon** at **BLOX Space** (Turin), in collaboration with the **RGB Protocol Association**, **Tether** and **UTEXO**. It has since grown organically through the contributors below — experimentation, protocol testing and a shared belief that a wallet should work for people who cannot read or see a screen.
+
+Official references:
+
+- QVAC (on-device AI): [docs.qvac.tether.io](https://docs.qvac.tether.io/ecosystem/)
+- WDK (Tether Wallet Development Kit): [docs.wdk.tether.io](https://docs.wdk.tether.io/)
+- RGB Protocol: [docs.rgb.info](https://docs.rgb.info/)
+- UTEXO `rgb-lightning-node`: [github.com/UTEXO-Protocol/rgb-lightning-node](https://github.com/UTEXO-Protocol/rgb-lightning-node)
+- KaleidoSwap (RGB Lightning DEX, swap reference): [docs.kaleidoswap.com](https://docs.kaleidoswap.com/) · [specs](https://github.com/kaleidoswap/specs)
+
+In-repo docs: [invoice relay](docs/invoice-relay.md) · [NFC device check](docs/testing/nfc-device-check.md) · [USDm purchase](docs/testing/usdm-purchase.md)
 
 ## 🚀 Overview / Project Summary
 
@@ -35,29 +48,29 @@
 
 ### The idea
 
-Financial-inclusion tools often fail because they replicate desktop paradigms on mobile devices: seed phrases, hexadecimal hashes and multi-screen flows lock out low-literacy and visually impaired users. METEVO turns the smartphone into a voice-native, screen-free, self-custodial wallet for USDm on Bitcoin's RGB layer: the user speaks naturally in their own language, an entirely on-device AI pipeline (speech-to-text, QVAC/Qwen intent parsing, text-to-speech read-back) understands the request, a single confirmation card keeps the human in charge and a real RGB-over-Lightning transfer settles on Bitcoin, with no voice data or financial metadata ever leaving the device.
+Financial-inclusion tools often fail because they replicate desktop paradigms on mobile devices: seed phrases, hexadecimal hashes and multi-screen flows lock out low-literacy and visually impaired users. METEVO turns the smartphone into a voice-native, screen-free, self-custodial wallet for USDm on Bitcoin's RGB layer: the user speaks naturally, an entirely on-device AI pipeline (speech-to-text, QVAC/Qwen intent parsing, spoken read-back) understands the request, a single confirmation card keeps the human in charge and a real RGB-over-Lightning transfer settles on Bitcoin. The current build understands English only. Voice audio and transcripts never leave the phone; the relay sees only the recipient's node pubkey and the requested amount.
 
 ### Stack & what is installed and working
 
 - React Native + Expo (debug APK hosting the QVAC voice stack; Expo Go runs the `mock` mode only)
-- Working today: the on-device QVAC voice pipeline (Whisper STT → Qwen intent → spoken replies, nothing leaves the phone), real RGB-over-Lightning USDm payments between two phones, and the phone-to-phone **invoice relay**: say *"send 20 dollars to Bob"* and Bob's phone opens the request; only after he taps **Create invoice** does his node produce it. Payments confirm with biometrics and settle with haptic + spoken feedback in the design-v3 interface (light/dark, tablet-friendly).
-- TypeScript typecheck and 25 Jest suites pass; the two-node payment flow also runs as an automated integration test.
+- Working today: the on-device QVAC voice pipeline (Whisper STT → Qwen intent → spoken replies, nothing leaves the phone), real RGB-over-Lightning USDm payments between two phones, and the phone-to-phone **invoice relay**: say *"send 20 dollars to Bob"* and Bob's phone opens the request; only after he taps **Create invoice** does his node produce it. Payments confirm with biometrics when the phone has a screen lock, and settle with haptic + spoken feedback in the design-v3 interface (light/dark, tablet-friendly).
+- TypeScript typecheck passes; 60 Jest test files (59 unit + 1 integration) cover the client. The HCE routing script test needs `bash` (Linux/WSL). The two-node payment flow runs as an automated integration test against the regtest stack.
 
 ### RGB Lighting Stack used
 
 | Piece | Role | Why it is central, not decorative |
 |---|---|---|
 | **RGB** | The settlement layer of the core flow. | Every send/receive in the demo is a **real RGB transfer of a USDm-token asset** (issue → invoice → send → witness). |
-| **QVAC** | The interface itself. | The local model makes the product's two decisions, fully on-device with no network: (1) speech transcript → structured intent `{action: send\|receive\|read, asset: USDm\|BTC, amount, recipient, confidence}`; (2) whether the request is *complete enough* to show a confirmation card or a follow-up question is needed. |
+| **QVAC** | The interface itself. | The local model makes the product's two decisions, fully on-device with no network: (1) speech transcript → structured intent `{action: send\|receive\|read\|swap, asset: USDm\|BTC, amount, recipient, confidence}`; (2) whether the request is *complete enough* to show a confirmation card or a follow-up question is needed. |
 | **WDK** | Self-custodial keys + UTXO management that RGB transfers attach to. | Used for interaction from the mobile wallet app |
 
 ## 📱 Hackathon Testing & Quick Start Guide
 
 ### Run it: two phones on a local regtest network
 
-The quickstart uses `remote`: each phone is backed by its own [rgb-lightning-node](https://github.com/RGB-Tools/rgb-lightning-node) (RLN) daemon, reached over its REST API (`EXPO_PUBLIC_WALLET_MODE=remote`). Both nodes, the bitcoind/electrs chain backend and the RGB proxy run in Docker. The on-device Bare path is `wdk` + `bare` (the node runs in a native Bare worklet) and requires a custom native APK, not Expo Go. The app talks to the wallet only through `WalletSessionGateway`, so switching the env changes no screens.
+The quickstart uses `remote`: each phone is backed by its own [rgb-lightning-node](https://github.com/UTEXO-Protocol/rgb-lightning-node) (RLN) daemon, reached over its REST API (`EXPO_PUBLIC_WALLET_MODE=remote`). Both nodes, the bitcoind/electrs chain backend and the RGB proxy run in Docker. The on-device Bare path is `wdk` + `bare` (the node runs in a native Bare worklet) and requires a custom native APK, not Expo Go. The app talks to the wallet only through `WalletSessionGateway`, so switching the env changes no screens.
 
-The app boots straight into the home shell: there is no sign-in and no wallet creation. The wallet connects by itself on launch (biometrics are opt-in via `EXPO_PUBLIC_WALLET_AUTH`) and the English QVAC voice agent (Whisper + Qwen, driven by `src/ai/qvacRuntime.ts`) loads its models in the background — speak after the mic button becomes active.
+The app boots straight into the home shell: there is no sign-in. If no wallet exists, the `wdk` path quietly creates one behind the device lock; the `remote` path uses the node as the wallet. The wallet connects by itself on launch (biometrics are opt-in via `EXPO_PUBLIC_WALLET_AUTH`). The English QVAC voice agent (Whisper + Qwen, driven by `src/ai/qvacRuntime.ts`) downloads and loads its models on the first hold; the first turn shows download progress (Qwen is about 382 MB).
 
 | `EXPO_PUBLIC_WALLET_MODE` | Keys live on | Use |
 | --- | --- | --- |
@@ -67,13 +80,22 @@ The app boots straight into the home shell: there is no sign-in and no wallet cr
 
 #### Prerequisites
 
-- Docker with Compose v2, `jq`, `openssl`, `curl` (Linux or WSL).
-- Node 22 and the Android SDK (`adb`). Two Android phones with USB debugging, or one phone plus an emulator.
-- An RLN Docker image built from the same sources as the `openapi.yaml` the app codes against. Images built from June 2026 sources never lock in RGB channels (they stay `Opening`). Sources from September 2026 (`af03c7f`) work:
+- Node 22.21 or newer (the Bare bundler requires it) + npm, `git`, `python3`, Docker with Compose v2, `jq`, `openssl`, `curl` (Linux or WSL).
+- Android SDK (`adb`). Two Android phones with USB debugging, or one phone plus an emulator.
+- The sibling LSP repository, cloned next to this checkout (the `lsp-build` step expects it):
 
   ```bash
-  git clone --recurse-submodules https://github.com/RGB-Tools/rgb-lightning-node
-  cd rgb-lightning-node && docker build -t rgb-lightning-node:latest .
+  git clone https://github.com/UTEXO-Protocol/utexo-lsp ../utexo-lsp
+  ```
+
+- An RLN Docker image built from the UTEXO fork, at the same sources as the `openapi.yaml` the app codes against. Images built from June 2026 sources never lock in RGB channels (they stay `Opening`). The September 2026 line (`af03c7f`) works:
+
+  ```bash
+  git clone https://github.com/UTEXO-Protocol/rgb-lightning-node
+  cd rgb-lightning-node
+  git checkout af03c7f
+  git submodule update --init --recursive
+  docker build -t rgb-lightning-node:latest .
   ```
 
 #### 1. Start the regtest stack
@@ -87,6 +109,7 @@ python3 lan_proxy.py &   # re-expose the node APIs to the LAN (run in the backgr
 ```
 
 - `bootstrap` is idempotent, so a rerun changes nothing. Node mnemonics go to `infra/regtest/.secrets/` (gitignored, mode 600) and are never printed.
+- **Alpha funding only.** `bootstrap` mines regtest coins to both nodes, issues a test USDM NIA asset and opens the channel. The 400/100 USDm balances and channel liquidity are scripted demo values, not real USDm and not production liquidity.
 - The channel starts with alice holding 400 USDm and bob 100 USDm, so both phones can pay. You can change this in `.env` (`CHANNEL_*`).
 - Only the two node APIs are published. Docker binds them to loopback
   (`127.0.0.1:3111` alice, `127.0.0.1:3112` bob) because docker's published
@@ -102,34 +125,43 @@ python3 lan_proxy.py &   # re-expose the node APIs to the LAN (run in the backgr
 
 #### 1b. Start the invoice relay (the METEVO LSP)
 
-Phone-to-phone payments go through the METEVO LSP, the `utexo-lsp` repository kept as a sibling of this one (`metevo-hack/metevo-final-app` + `metevo-hack/utexo-lsp`):
+Phone-to-phone payments go through the METEVO LSP, the `utexo-lsp` repository kept as a sibling of this one (`metevo-hack/metevo-app` + `metevo-hack/utexo-lsp`):
 
 ```bash
-./regtest.sh lsp-build    # builds ../utexo-lsp into the utexo-lsp:latest image
+./regtest.sh lsp-build    # builds ../../../utexo-lsp into the utexo-lsp:latest image
 ./regtest.sh lsp          # serves the invoice relay on 127.0.0.1:8080 (SQLite in a named volume)
 ```
 
-`lsp-build` must be rerun after any change to the `utexo-lsp` sources. The relay token is `METEVO_LSP_APAY_TOKEN` in `infra/regtest/.env`; the phone gets the same value in step 2.
+`lsp-build` must be rerun after any change to the `utexo-lsp` sources. `./regtest.sh up` generates `METEVO_LSP_APAY_TOKEN` in `infra/regtest/.env`; the phone gets the same value in step 2.
+
+The relay binds to `127.0.0.1:8080`; `adb reverse tcp:8080 tcp:8080` gives each phone USB access. For Wi-Fi, forward the port yourself on the demo LAN only: the bearer token is the only gate.
 
 #### 2. Configure and install the app (one build for both phones)
+
+Back at the repo root, install the JS dependencies if you have not yet:
+
+```bash
+cd ../..
+npm install
+```
 
 Create `.env.local` (gitignored):
 
 ```bash
 EXPO_PUBLIC_WALLET_MODE=remote
-EXPO_PUBLIC_RLN_NODE_URL=http://127.0.0.1:3101
+EXPO_PUBLIC_RLN_NODE_URL=http://127.0.0.1:3001
 EXPO_PUBLIC_WALLET_NETWORK=regtest
 ```
 
-`3101` is the port the phone-side `adb reverse` listens on (step 3), so the URL and the reverse line must match.
+`3001` is the phone-side port each `adb reverse` line in step 3 maps to that phone's own node, so both phones keep the same URL. On Wi-Fi, point the URL at the host's LAN IP and the `lan_proxy.py` port instead (`http://<host-ip>:3101`).
 
-This example uses `remote`. For the on-device Bare path, set `EXPO_PUBLIC_WALLET_MODE=wdk` and `EXPO_PUBLIC_WALLET_TRANSPORT=bare` in `.env.example`, build the native APK, and push the device config.
+This example uses `remote`. For the on-device Bare path, set `EXPO_PUBLIC_WALLET_MODE=wdk` and `EXPO_PUBLIC_WALLET_TRANSPORT=bare` in `.env.local`, build the native APK, and push the device config.
 
 Both phones use the same URL. `adb reverse` decides which node each one reaches. Build and install the debug APK on both devices:
 
 ```bash
 npm run bundle:qvac    # QVAC voice worker: the build stops with a clear error without it
-npm run bundle:wallet  # Bare wallet worklet bundle: generated, never committed (needs Node >= 22)
+npm run bundle:wallet  # Bare wallet worklet bundle: generated, never committed (needs Node 22.21+)
 cd android && NODE_ENV=development ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
 adb -s <ALICE_SERIAL> install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s <BOB_SERIAL>   install -r app/build/outputs/apk/debug/app-debug.apk
@@ -140,7 +172,8 @@ adb -s <BOB_SERIAL>   install -r app/build/outputs/apk/debug/app-debug.apk
 Provision the relay credentials into each phone. Copy `scripts/device-wallet-config.example.json` to `scripts/device-wallet-config.json` (gitignored), set `lspApiUrl` to `http://127.0.0.1:8080` (USB; use the host LAN IP for Wi-Fi) and `lspBearerToken` to the same value as `METEVO_LSP_APAY_TOKEN`, then:
 
 ```bash
-node scripts/push-device-config.cjs    # for each connected serial; needs the debug APK
+ANDROID_SERIAL=<ALICE_SERIAL> node scripts/push-device-config.cjs
+ANDROID_SERIAL=<BOB_SERIAL>   node scripts/push-device-config.cjs
 ```
 
 The token never rides `EXPO_PUBLIC_*`, which ships inside the APK. Finally add the contact you will pay: **Contacts → Add contact**, name `Bob`, node pubkey from `./regtest.sh status`. The spoken name resolves to that pubkey locally — the relay never sees names.
@@ -155,7 +188,7 @@ EXPO_PUBLIC_QVAC_WHISPER_MODEL_ENGLISH=en-small.bin
 EXPO_PUBLIC_QVAC_LLM_MODEL_FILE=Qwen3-0.6B-Q4_0.gguf
 
 # copy models/whisper/*.bin into the app sandbox (needs a debuggable build)
-node scripts/push-whisper-models.cjs
+ANDROID_SERIAL=<SERIAL> node scripts/push-whisper-models.cjs
 ```
 
 The Qwen LLM sideloads from `<documents>/models/qwen/<EXPO_PUBLIC_QVAC_LLM_MODEL_FILE>` (mirroring the whisper layout). Take the exact build the runtime pins (same file the registry download would fetch):
@@ -181,15 +214,15 @@ The SDK validates every sideloaded model before use, so a wrong file fails loudl
 #### 3. Wire each phone to its own node
 
 ```bash
-adb -s <ALICE_SERIAL> reverse tcp:3101 tcp:3101
+adb -s <ALICE_SERIAL> reverse tcp:3001 tcp:3111
 adb -s <ALICE_SERIAL> reverse tcp:8081 tcp:8081
 adb -s <ALICE_SERIAL> reverse tcp:8080 tcp:8080
-adb -s <BOB_SERIAL>   reverse tcp:3101 tcp:3102
+adb -s <BOB_SERIAL>   reverse tcp:3001 tcp:3112
 adb -s <BOB_SERIAL>   reverse tcp:8081 tcp:8081
 adb -s <BOB_SERIAL>   reverse tcp:8080 tcp:8080
 ```
 
-Bob's reverse maps the phone's `3101` to the host's `3102` (bob's node), so the same `EXPO_PUBLIC_RLN_NODE_URL` works on both phones.
+Bob's reverse maps the phone's `3001` to the host's `3112` (bob's node), so the same `EXPO_PUBLIC_RLN_NODE_URL` works on both phones. `./regtest.sh status` prints these lines with the serials left as placeholders.
 
 `adb devices` lists the serials. An emulator also works with `adb reverse`, so use the same lines with its serial.
 
@@ -199,18 +232,18 @@ Bob's reverse maps the phone's `3101` to the host's `3102` (bob's node), so the 
 npx expo start --port 8081 --clear   # --clear after any .env.local change: EXPO_PUBLIC_* is inlined
 ```
 
-On each phone the app opens straight into the home shell — no sign-in, no wallet picker. The wallet connects by itself and the header reads "Wallet connected"; Alice starts at 400.00 USDm and bob at 100.00 USDm. Wait for the mic button to become active (the voice models load in the background).
+On each phone the app opens straight into the home shell — no sign-in, no wallet picker. The wallet connects by itself and the header reads "Wallet connected". With the default `CHANNEL_*` values, Alice shows 400.00 USDm and Bob 100.00 USDm. The mic is always tappable: the first hold downloads and loads the voice models (progress appears on the voice line) before transcribing.
 
 #### 5. Pay between the two wallets by voice
 
-Say **"send 20 dollars to Bob"** on Alice's phone (hold the mic). The app resolves Bob's contact pubkey locally and asks the LSP to relay the invoice request; Bob's phone opens an **Invoice request from Bob** card on its own. After Bob taps **Create invoice**, Alice's phone shows the review card — **Confirm payment** plus the fingerprint settles it, and both balances move within one poll (`EXPO_PUBLIC_WALLET_STATUS_POLL_MS`, default 10 s).
+Say **"send 20 dollars to Bob"** on Alice's phone (hold the mic). The app resolves Bob's contact pubkey locally and asks the LSP to relay the invoice request; Bob's phone opens an **Invoice request from Bob** card on its own while the METEVO app is open in the foreground. An unanswered request expires in 10 minutes. After Bob taps **Create invoice**, Alice's phone shows the review card — **Confirm payment** plus the fingerprint settles it when the phone has a screen lock (without one, the Confirm tap alone authorizes). The 2 s transfer watcher detects settlement; the balance card refreshes within `EXPO_PUBLIC_WALLET_STATUS_POLL_MS` (default 10 s).
 
 Drive Bob's side from the shell instead of a second phone:
 
 ```bash
 cd infra/regtest
 ./regtest.sh relay-answer bob          # create the invoice on bob's node for the pending request
-./regtest.sh relay-request alice 20    # bob asks alice; alice's phone opens the request card
+./regtest.sh relay-request alice 20    # 20 USDm: bob asks alice; alice's phone opens the request card
 ./regtest.sh relay-await <request_id>  # print the invoice alice delivered
 ./regtest.sh pay bob <invoice>         # settle it; alice's balance moves
 ```
@@ -218,19 +251,19 @@ cd infra/regtest
 The direct path (no relay, no second phone) still works:
 
 ```bash
-INVOICE=$(./regtest.sh invoice bob 100000000)   # 1 USDm (precision 8)
+INVOICE=$(./regtest.sh invoice bob 100000000)   # 100,000,000 base units = 1 USDm (precision 8)
 ./regtest.sh pay alice "$INVOICE"
 ```
 
 The relay contract, routes and demo walkthrough: [docs/invoice-relay.md](docs/invoice-relay.md). The same gateway flow runs as an automated test:
 
 ```bash
-METEVO_IT_ALICE_URL=http://127.0.0.1:3101 METEVO_IT_BOB_URL=http://127.0.0.1:3102 npx jest tests/integration
+METEVO_IT_ALICE_URL=http://127.0.0.1:3111 METEVO_IT_BOB_URL=http://127.0.0.1:3112 npx jest tests/integration
 ```
 
 #### 6. Offline behaviour
 
-When a phone's node is unreachable, for example after `docker compose stop rln-alice`, the header reads "Wallet node unreachable". The home screen keeps the last known balances and disables Receive. When the node is back (`start` + `./regtest.sh unlock`), the next poll restores everything without reopening the wallet.
+When a phone's node is unreachable, for example after `docker compose stop rln-alice`, the header reads **Wallet offline** and the home panel reads **Wallet unavailable**. The home screen keeps the last known balances and blocks new payments until the node is back; an already-open card stays visible with a reconnect banner. When the node returns (`start` + `./regtest.sh unlock`), the next poll restores everything without reopening the wallet.
 
 #### Remote node with authentication (beyond local testing)
 
@@ -240,16 +273,58 @@ Put the node behind HTTPS (required: the env schema rejects `http://` when `EXPO
 RLN_NODE_BEARER_TOKEN=<token> ANDROID_SERIAL=<serial> node scripts/push-remote-node-token.cjs
 ```
 
-The node holds the keys, so anyone who can reach its API controls the wallet.
+The node holds the keys, so anyone who can reach its API controls the wallet. Release builds require `https://` for the node and the LSP, and `rpcs://` for the RGB proxy (`EXPO_PUBLIC_METEVO_ENV=prod`).
+
+## ✅ What Currently Works
+
+Verified in code and covered by Jest tests; device-dependent steps were exercised on two Android phones where noted in `docs/testing/`.
+
+- Two Android phones on local regtest: voice **send**, **receive**, **balance**, **transaction history** and **spending summary**, with a confirmation card before every payment.
+- Real RGB-over-Lightning USDm settlement between two nodes, including the phone-to-phone **invoice relay** (payer asks, recipient creates the invoice on its own node).
+- On-device voice pipeline: Whisper STT + Qwen intent parsing, English, with spoken replies through the system voice. No audio or intent leaves the phone.
+- Contacts with QR and NFC exchange, direct peer payments, offline banner and automatic reconnect.
+- Two wallet runtimes: `remote` (an RLN daemon over REST) and `wdk` + `bare` (the node inside a Bare worklet on the phone, custom APK). The Bare path links and runs on device; the final post-fix end-to-end device acceptance is still listed in `docs/known-issues/wallet-bare-android-crash.md`.
+
+## 🧪 What Is Currently Mocked
+
+Everything below is explicitly labelled in code and must not be read as production behaviour.
+
+- **`EXPO_PUBLIC_WALLET_MODE=mock`**: simulated balances, payments, transfers and relay for Expo Go/UI demos. It never touches the secure store or a real node (`src/services/metevo/wallet-gateway.ts`).
+- **Demo contact** (`EXPO_PUBLIC_DEMO_CONTACT_RELAY=true`): "Ask for METEVO contact" returns a made-up, payable contact. Off by default.
+- **Local-link mock** for in-person NFC/Wi-Fi Direct on devices without the native module (Expo Go).
+- **History and spending** are the local journal of payments this phone saw settle, not a chain indexer.
+- **Regtest funding** is scripted: the miner funds both nodes, a test USDM NIA asset is issued and the channel is opened by `./regtest.sh bootstrap`. It is not real USDm and not production liquidity.
+- **USDm purchase** (`EXPO_PUBLIC_REAL_USDM_PURCHASE`, default off) is a real sats → USDm flow through the LSP, but device acceptance is still pending (`docs/testing/usdm-purchase.md`).
+- **No USDm ↔ BTC swap** and no orderbook. The "swap" intent currently opens the Buy USDm card; if the purchase flag is off it says so.
 
 ## ⚠️ Known Limitations & Architectural Constraints
 
 > [!WARNING]
 > These constraints apply to the hackathon build.
 
-- **No Offline Support.** The quickstart uses `remote`: each phone talks to its own rgb-lightning-node server over REST (`EXPO_PUBLIC_WALLET_MODE=remote`). The on-device Bare path is available via `wdk` + `bare` with a custom native APK. Neither path works offline: the wallet needs connectivity to the configured LSP/indexer, and when the node is unreachable the app shows the last known balances and disables payments until it is back.
+- **No Offline Support.** The quickstart uses `remote`: each phone talks to its own rgb-lightning-node server over REST (`EXPO_PUBLIC_WALLET_MODE=remote`). The on-device Bare path is available via `wdk` + `bare` with a custom native APK. Neither path works offline: the wallet needs connectivity to the configured LSP/indexer. When the node is unreachable the app keeps the last known balances and blocks new payments.
 - **In-app relay notifications only.** An invoice request reaches the recipient while the wallet app is open (3 s poll); there is no push notification or foreground service yet. The relay also uses one shared demo bearer token for every wallet, so it is meant for the demo LAN — production needs per-wallet tokens and sender authentication (see `docs/invoice-relay.md`).
-- **No Swap Support.** Swap functionality is not implemented yet. Future work: connect the LSP (Lightning Service Provider, our `utexo-lsp` fork) to the swap mechanism, so USDm and BTC can be swapped over the same channels.
+- **USDm is a regtest test asset here.** The quickstart issues its own NIA asset with the `USDM` ticker; it is not Tether USD₮ and carries no real value.
+- **Release builds are not production-ready.** The alpha signs release APKs with the debug keystore, ships no update channel, and has no per-device release provisioning path for the LSP token. Use the debug APK on the demo LAN.
+
+## 🗺️ Roadmap
+
+Near-term, post-alpha:
+
+1. **Run on a public network, not a LAN.** Deploy `utexo-lsp` and repeat the two-phone flow on UTEXO signet (or another testnet), using the network, indexer, proxy and Biscuit configuration documented in the UTEXO `rgb-lightning-node` and RGB docs. No `lan_proxy`, no `adb reverse`, no `--disable-authentication`.
+2. **Move the invoice relay to Nostr, if it proves better.** Evaluate a standard Nostr relay with NIP-17 gift-wrapped direct messages against the current LSP relay for privacy, delivery and offline behaviour; adopt it when it wins, keep the LSP as fallback.
+3. **Implement a real USDm ↔ BTC swap.** Use the KaleidoSwap open API/specs as the reference implementation and execute the swap through the LSP instead of the placeholder card.
+4. Replace the shared relay token with per-wallet tokens and sender authentication.
+5. Add push or a foreground service for invoice requests, so a request does not need the app open.
+6. Finish on-device Bare (`wdk`) acceptance on physical phones and keep it as the default runtime.
+7. Move the USDm purchase flow from opt-in to the default path after device acceptance.
+8. Expand automated coverage: QVAC runtime lifecycle, device HCE/APDU checks, gateway invoice-mismatch parity.
+
+## 🎯 Vision & Mission
+
+**Vision:** make self-custodial value easy to exchange by anyone — a world where moving your own money is as simple as speaking to a person, and no one needs permission to take part.
+
+**Mission:** put the keys and the intelligence on the user's device, keep a human confirmation on every payment, and make the wallet interface a conversation rather than a form.
 
 ## 🧭 Previous Work
 

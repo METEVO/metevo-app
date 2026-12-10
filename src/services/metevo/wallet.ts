@@ -295,19 +295,20 @@ export async function createUsdmLightningInvoice(
   usdmAssetId: string | null,
   amountBaseUnits: number | null,
 ): Promise<{ invoice: string; paymentHash: string | null }> {
-  let amountMsat: number | undefined;
-  if (usdmAssetId !== null) {
-    const info =
-      typeof account.getNodeInfo === 'function'
-        ? ((await account.getNodeInfo()) as Record<string, unknown> | null | undefined)
-        : undefined;
-    const rawMin = Number(info?.rgb_htlc_min_msat ?? info?.rgbHtlcMinMsat);
-    amountMsat = Number.isFinite(rawMin) && rawMin >= 1000 ? rawMin : DEFAULT_RGB_HTLC_MIN_MSAT;
+  if (usdmAssetId === null) {
+    throw new Error('the USDm asset is not known to this wallet');
   }
+  const info =
+    typeof account.getNodeInfo === 'function'
+      ? ((await account.getNodeInfo()) as Record<string, unknown> | null | undefined)
+      : undefined;
+  const rawMin = Number(info?.rgb_htlc_min_msat ?? info?.rgbHtlcMinMsat);
+  const amountMsat =
+    Number.isFinite(rawMin) && rawMin >= 1000 ? rawMin : DEFAULT_RGB_HTLC_MIN_MSAT;
   const response = (await account.createLightningInvoice({
-    ...(amountMsat !== undefined ? { amountMsat } : {}),
+    amountMsat,
     expirySec: 3600,
-    ...(usdmAssetId !== null ? { assetId: usdmAssetId } : {}),
+    assetId: usdmAssetId,
     ...(amountBaseUnits !== null ? { assetAmount: amountBaseUnits } : {}),
   })) as Record<string, unknown>;
   const invoice = String(response?.invoice ?? '');

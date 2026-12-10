@@ -289,8 +289,8 @@ export function usePaymentFlow() {
       failWith('Not enough USDm for this payment. Nothing was submitted.');
       return;
     }
-    // A device without any screen lock cannot show the prompt: the tap on
-    // "Confirm payment" is the user's confirmation there.
+    // A device without any screen lock cannot show the prompt: on a dev
+    // regtest build the tap on "Confirm payment" is the user's confirmation.
     const deviceLocked = await hasDeviceLock().catch(() => true);
     if (deviceLocked) {
       try {

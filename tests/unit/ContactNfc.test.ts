@@ -12,7 +12,7 @@ import {
 jest.mock('expo-secure-store', () => ({}));
 
 const NODE = `02${'ab'.repeat(32)}`;
-const LINK = encodeContactLink({ name: 'Èdi Rossi', nodePubkey: NODE, phone: '+393331234567', email: 'edi@example.com' });
+const LINK = encodeContactLink({ name: 'Alex Rossi', nodePubkey: NODE, phone: '+393331234567', email: 'alex@example.com' });
 
 describe('contact NFC frame', () => {
   test('round-trips a canonical link with its length header', () => {

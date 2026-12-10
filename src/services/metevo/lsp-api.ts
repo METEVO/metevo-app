@@ -27,8 +27,7 @@ export interface MetevoClaimResult {
 }
 
 /**
- * Invoice-relay contract (client side; the utexo-lsp routes are a
- * documented follow-up):
+ * Invoice-relay contract (client side; the server is the `utexo-lsp` repo):
  * - POST /metevo/invoice-request  { recipient, asset_id?, amount_usd }
  *     -> { request_id, expires_at }  (the LSP forwards the request to the
  *        recipient's active node, which answers with a wallet.createInvoice

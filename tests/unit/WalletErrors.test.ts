@@ -43,7 +43,7 @@ describe('describeWalletError', () => {
       describeWalletError(new RlnUnreachableError('/nodeinfo', 'timed out')),
     ).toBe('Your wallet node could not be reached. Check the connection and try again.');
     expect(describeWalletError(new RlnApiError('/nodeinfo', 403, 'LockedNode'))).toBe(
-      'Your wallet node is locked. Unlock it, then try again.',
+      'Your wallet is locked. Ask the demo operator to run ./regtest.sh unlock, then try again.',
     );
     expect(describeWalletError(new RlnApiError('/sendpayment', 400, 'InsufficientAssets'))).toBe(
       'Your wallet node rejected the request. Try again.',

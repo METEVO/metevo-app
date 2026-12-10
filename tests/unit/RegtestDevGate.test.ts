@@ -6,7 +6,7 @@ const DEVICE_CONFIG = {
   bitcoindRpcUsername: 'regtest',
   bitcoindRpcPassword: 'test-only-password',
   rgbIndexerUrl: '127.0.0.1:50001',
-  rgbProxyEndpoint: 'http://127.0.0.1:3001',
+  rgbProxyEndpoint: 'rpc://127.0.0.1:3000/json-rpc',
 };
 
 const mockAuthenticate = jest.fn(async () => ({ success: true }));

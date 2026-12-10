@@ -36,7 +36,7 @@ services:
       - --disable-authentication
       - /RLNdata
     ports:
-      - "127.0.0.1:3111:3001"
+      - "127.0.0.1:${ALICE_API_HOST_PORT:-3111}:3001"
     volumes:
       - rln-alice-data:/RLNdata
     depends_on:
@@ -53,7 +53,7 @@ services:
       - --disable-authentication
       - /RLNdata
     ports:
-      - "127.0.0.1:3112:3001"
+      - "127.0.0.1:${BOB_API_HOST_PORT:-3112}:3001"
     volumes:
       - rln-bob-data:/RLNdata
     depends_on:
