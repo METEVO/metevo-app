@@ -94,6 +94,10 @@ function loadOnce(load: () => Promise<string>): Promise<string> {
   return loading;
 }
 
+/** The Vulkan backend crashes while loading Qwen on some phones (Doogee T40
+ * Pro, null pointer in libqvac-ggml-vulkan); a 0.6B model runs fine on the CPU. */
+const CPU_ONLY = { device: 'cpu', gpu_layers: 0 } as const;
+
 /**
  * The Qwen weights load from a sideloaded local file when one is
  * provisioned (files/models/qwen/<name>), and from the QVAC registry
@@ -115,6 +119,7 @@ export async function initializeQwen(
       loadModel({
         modelSrc: localPath,
         modelType: 'llamacpp-completion',
+        modelConfig: CPU_ONLY,
       }),
     );
     return;
@@ -123,6 +128,7 @@ export async function initializeQwen(
   await loadOnce(() =>
     loadModel({
       modelSrc: QWEN3_600M_INST_Q4,
+      modelConfig: CPU_ONLY,
       onProgress,
     }),
   );
@@ -135,6 +141,7 @@ export async function loadQwenModel(modelSrc: string): Promise<string> {
     loadModel({
       modelSrc,
       modelType: 'llamacpp-completion',
+      modelConfig: CPU_ONLY,
     }),
   );
 }

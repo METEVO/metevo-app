@@ -21,6 +21,8 @@ export function describeWalletError(cause: unknown): string {
       return 'This wallet is marked as open on another phone. This also happens when the app was closed unexpectedly.';
     case 'WalletVssUnreachableError':
       return 'Could not reach the backup server to verify your wallet state. For your safety, the app did not connect to the bank.';
+    case 'BankUnreachableError':
+      return 'Cannot reach the payment network. Check the connection and try again in a moment.';
     case 'MetevoLspError':
       return 'The METEVO LSP could not be reached. Try again.';
     case 'RlnUnreachableError':

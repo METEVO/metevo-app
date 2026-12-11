@@ -40,6 +40,7 @@ jest.mock('../../src/hooks/useInvoiceInbox', () => ({
 jest.mock('../../src/hooks/useWalletSession', () => ({
   useWalletSession: () => ({
     wallet: { nodePubkey: 'alice-pubkey' },
+    checkPayment: jest.fn(async () => 'settled'),
     createUsdmInvoice: jest.fn(async () => ({ invoice: 'lnbcrt1test', paymentHash: 'ab'.repeat(32) })),
   }),
 }));
@@ -48,6 +49,15 @@ jest.mock('../../src/hooks/useTransferWatcher', () => ({
 }));
 jest.mock('../../src/services/metevo/paymentJournal', () => ({
   recordSettledPayment: (...args: unknown[]) => mockRecordSettledPayment(...args),
+}));
+const mockFiles: Record<string, string> = {};
+jest.mock('expo-file-system/legacy', () => ({
+  documentDirectory: '/docs/',
+  getInfoAsync: jest.fn(async (path: string) => ({ exists: path in mockFiles })),
+  readAsStringAsync: jest.fn(async (path: string) => mockFiles[path]),
+  writeAsStringAsync: jest.fn(async (path: string, value: string) => {
+    mockFiles[path] = value;
+  }),
 }));
 jest.mock('../../src/services/metevo/tacton', () => ({ playTacton: jest.fn() }));
 jest.mock('../../src/services/spokenInteraction', () => ({ speakAnnouncement: jest.fn() }));
@@ -128,4 +138,29 @@ test('transitions from Invoice sent to Money received and journals when payment 
   await act(async () => {
     tree.unmount();
   });
+});
+
+test('still journals the receive when the card is closed before it settles', async () => {
+  mockRecordSettledPayment.mockClear();
+  mockWatchPayment.mockImplementationOnce(() => new Promise<never>(() => {}));
+  const req = { requestId: 'd'.repeat(64), amountUsd: 4, senderName: 'Bob' };
+
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(React.createElement(InvoiceRequestCard, { payload: req }));
+  });
+  const button = (label: string) =>
+    tree.root.find(
+      (node) => (node.type as unknown) === 'ActionButton' && node.props.label === label,
+    );
+  await act(async () => {
+    await button('Create invoice').props.onPress();
+  });
+  await act(async () => {
+    tree.unmount();
+  });
+
+  expect(mockRecordSettledPayment).toHaveBeenCalledWith(
+    expect.objectContaining({ direction: 'received', amountUsdm: 4 }),
+  );
 });

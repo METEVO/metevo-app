@@ -12,6 +12,10 @@ export const makeSummaryCardStyles = (theme: MetevoTheme) => ({
   content: {
     gap: layout.rowGap / 2,
   },
+  /** Long lists scroll; the Done button below stays on screen. */
+  scroll: {
+    flex: 1,
+  },
   title: {
     ...theme.typography.title,
     color: theme.voiceStates.idle.ink,

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -22,6 +23,9 @@ import { ENV } from '../../config/env';
 import { getLocalLink, isLocalLinkNative } from '../../services/localelink';
 import { ensureLocalLinkPermission } from '../../services/localelink/permissions';
 import { recordSettledPayment, type PaymentChannel } from '../../services/metevo/paymentJournal';
+import { recordWhenSettled } from '../../services/metevo/settlementRecorder';
+import { getContactNfcStatus } from '../../services/metevo/contactNfc';
+import { nfcUnavailableNote, useNfcStatus } from '../../hooks/useNfcStatus';
 import { isReceiveOfAmount } from '../../services/metevo/transferWatcher';
 import { metevoDesignTokens } from '../../design/designTokens';
 import { scale, layout } from '../styles';
@@ -116,7 +120,10 @@ export function ReceiveRequestCard({
   onClearIntent?: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
-  const { createUsdmInvoice } = useWalletSession();
+  const { checkPayment, createUsdmInvoice, wallet } = useWalletSession();
+  const walletKey = wallet?.nodePubkey ?? 'unavailable';
+  const nfcStatus = useNfcStatus();
+  const inPersonUnsupported = isLocalLinkNative() && nfcStatus === 'unsupported';
   const watcher = useTransferWatcher();
   const [stage, setStage] = useState<ReceiveStage>('compose');
   const [note, setNote] = useState<string | null>(null);
@@ -155,6 +162,23 @@ export function ReceiveRequestCard({
     };
   }, [isLocalLinkActive]);
 
+  const recordReceivedWhenSettled = useCallback(
+    (paymentHash: string, baseUnits: number, channel: PaymentChannel) => {
+      void recordWhenSettled({
+        paymentHash,
+        walletKey,
+        check: checkPayment,
+        entry: {
+          direction: 'received',
+          amountUsdm: baseUnits / USDM_BASE_UNITS_PER_USD,
+          counterparty: null,
+          channel,
+        },
+      });
+    },
+    [checkPayment, walletKey],
+  );
+
   const createRequest = useCallback(
     async (baseUnits: number) => {
       setNote(null);
@@ -179,6 +203,9 @@ export function ReceiveRequestCard({
         console.log('[metevo] invoice ready:', created.invoice);
       }
       setStage('waiting');
+      if (created.paymentHash) {
+        recordReceivedWhenSettled(created.paymentHash, baseUnits, 'remote');
+      }
       // The watcher owns the outcome: only a wallet-confirmed settlement
       // reaches the success state. LN invoices settle through the payment
       // list (the on-chain transfer list never shows them), so watch the
@@ -193,7 +220,7 @@ export function ReceiveRequestCard({
         return; // the user left: a cancelled watch must not show an outcome
       }
       if (result.status === 'settled') {
-        recordReceived(baseUnits, 'remote');
+        if (!created.paymentHash) recordReceived(baseUnits, 'remote');
         setStage('received');
       } else {
         setNote(
@@ -204,7 +231,7 @@ export function ReceiveRequestCard({
         setStage('request-error');
       }
     },
-    [createUsdmInvoice, watcher],
+    [createUsdmInvoice, recordReceivedWhenSettled, watcher],
   );
 
   /** Done on the amount panel: validates the typed amount, then invoices. */
@@ -242,6 +269,14 @@ export function ReceiveRequestCard({
     abandonedRef.current = false;
     localStageRef.current = 'local-preparing';
     setStage('local-preparing');
+    if (isLocalLinkNative()) {
+      const nfcNote = nfcUnavailableNote(await getContactNfcStatus());
+      if (nfcNote !== null) {
+        setNote(nfcNote);
+        setStage('local-error');
+        return;
+      }
+    }
     const link = getLocalLink();
     linkRef.current = link;
     try {
@@ -249,7 +284,7 @@ export function ReceiveRequestCard({
       if (cancelledRef.current) return;
       const { sessionId, passphrase } = await generateLocalLinkSecrets();
       if (cancelledRef.current) return;
-      const group = await link.startGroup(48_444);
+      const group = await link.startGroup(ENV.EXPO_PUBLIC_LOCAL_LINK_PORT);
       if (cancelledRef.current) return;
       const { invoice, paymentHash } = await createUsdmInvoice(amountBaseUnits);
       if (cancelledRef.current) return;
@@ -264,6 +299,9 @@ export function ReceiveRequestCard({
       });
       if (cancelledRef.current) return;
       await link.serveInvoice({ sessionId, invoice });
+      if (paymentHash) {
+        recordReceivedWhenSettled(paymentHash, amountBaseUnits, 'in-person');
+      }
       if (cancelledRef.current) return;
 
       setStage('local-serving');
@@ -277,7 +315,7 @@ export function ReceiveRequestCard({
         return; // user cancelled: the finally below already tore down
       }
       if (result.status === 'settled') {
-        recordReceived(amountBaseUnits, 'in-person');
+        if (!paymentHash) recordReceived(amountBaseUnits, 'in-person');
         setStage('local-received');
       } else {
         setNote(
@@ -303,7 +341,7 @@ export function ReceiveRequestCard({
       await link.stopGroup().catch(() => undefined);
       linkRef.current = null;
     }
-  }, [amountBaseUnits, createUsdmInvoice, watcher]);
+  }, [amountBaseUnits, createUsdmInvoice, recordReceivedWhenSettled, watcher]);
 
   const stopLocalReceive = useCallback(() => {
     cancelledRef.current = true;
@@ -436,11 +474,21 @@ export function ReceiveRequestCard({
         <View style={styles.actions}>
           <ActionButton label="Back" variant="outlined" onPress={stopWaiting} grow />
           <ActionButton
-            label="Receive in person"
+            label="Share"
             variant="outlined"
-            onPress={() => void startLocalReceive()}
+            onPress={() => {
+              if (invoice !== null) void Share.share({ message: invoice }).catch(() => undefined);
+            }}
             grow
           />
+          {!inPersonUnsupported && (
+            <ActionButton
+              label="Receive in person"
+              variant="outlined"
+              onPress={() => void startLocalReceive()}
+              grow
+            />
+          )}
         </View>
       </View>
     );

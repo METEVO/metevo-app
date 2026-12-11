@@ -32,6 +32,8 @@ export interface WalletSessionSnapshot {
   btcSpendableSat: number;
   balanceUsdmBaseUnits: number | null;
   channelReady: boolean;
+  /** A channel exists but cannot be used now: the bank is unreachable. */
+  channelUnreachable?: boolean;
   /** Last background provisioning failure, if any (null when healthy). */
   provisionError?: string | null;
 }
@@ -128,6 +130,7 @@ function waitFor(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// MOCK: no node, no keys, no money; payments settle on a timer.
 function createMockWalletSessionGateway(): WalletSessionGateway {
   const loadSecureStore = (): SecureStoreModule => require('./secure-store');
   const wallets: StoredWalletMeta[] = [];
@@ -246,12 +249,8 @@ function selectGateway(): WalletSessionGateway {
     return createRemoteRlnWalletSessionGateway();
   }
   if (ENV.EXPO_PUBLIC_WALLET_TRANSPORT === 'bare') {
-    // See docs/known-issues/wallet-bare-android-crash.md: a real duplicate
-    // declaration in bare/wallet-worklet.js previously aborted the whole
-    // app natively on Android (fixed, with a regression test). Any syntax
-    // error in that file's module graph crashes just as hard and just as
-    // silently, so re-verify on a real device after editing the worklet
-    // before defaulting on-device builds to this transport again.
+    // A syntax error anywhere in the worklet's module graph aborts the whole
+    // app on Android without a JS error: check on a device after editing it.
     return createBareWalletSessionGateway();
   }
   // The in-process WDK gateway cannot exist inside the app bundle: the WDK

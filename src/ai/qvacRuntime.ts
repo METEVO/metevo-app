@@ -162,6 +162,14 @@ class QvacRuntime {
     }
   }
 
+  /** Frees the models when nothing is loading: the app left the screen. */
+  async unloadIfIdle(): Promise<void> {
+    if (this.inflight.size > 0) {
+      return;
+    }
+    await this.unloadAll();
+  }
+
   async unloadAll(): Promise<void> {
     await Promise.allSettled([
       this.unload('stt'),

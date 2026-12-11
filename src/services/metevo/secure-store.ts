@@ -11,14 +11,15 @@ import { regtestDevHooksEnabled } from '../../config/regtestDev';
  *  - Seeds and node keys live ONLY in the device secure store (Keychain on
  *    iOS, Keystore/EncryptedSharedPreferences on Android). They are never
  *    written to AsyncStorage, SQLite, the WDK dataDir or any log.
- *  - Reading them requires a successful biometric / device-credential unlock
- *    (biometric preferred, PIN fallback).
+ *  - Callers ask for a biometric / device-credential unlock before reading a
+ *    seed (see requireOwnerPresence). The stored entry itself is not
+ *    hardware-gated.
  *  - The WDK secret manager holds the mnemonic in memory only while the node
  *    runs; the dataDir keeps channel state but never seed material.
  *
  * Multi-wallet model: one account, many named wallets. The index stores
  * only non-secret metadata (id, name, createdAt); each seed lives in its
- * own biometric-gated entry.
+ * own entry.
  */
 
 export interface StoredWalletMeta {
@@ -100,12 +101,17 @@ async function readIndex(): Promise<StoredWalletMeta[]> {
   if (raw === null) {
     return [];
   }
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    parsed = JSON.parse(raw);
   } catch {
-    return [];
+    parsed = null;
   }
+  if (!Array.isArray(parsed)) {
+    // An empty answer here would make the app create a new wallet over it.
+    throw new SecureWalletStoreError('the wallet index on this phone is damaged; it was left untouched');
+  }
+  return parsed as StoredWalletMeta[];
 }
 
 async function writeIndex(wallets: StoredWalletMeta[]): Promise<void> {

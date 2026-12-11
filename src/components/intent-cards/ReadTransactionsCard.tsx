@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { useThemedStyles } from '../../design/ThemeContext';
 import { usePaymentJournal } from '../../hooks/usePaymentJournal';
@@ -33,8 +33,8 @@ export function ReadTransactionsCard({ onClearIntent }: IntentCardProps) {
 
   return (
     <View style={styles.panel}>
-      <View style={styles.content}>
-        <Text style={styles.title}>History</Text>
+      <Text style={styles.title}>History</Text>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         {entries !== null && entries.length === 0 && (
           <Text style={styles.body}>{EMPTY_HISTORY}</Text>
         )}
@@ -48,7 +48,7 @@ export function ReadTransactionsCard({ onClearIntent }: IntentCardProps) {
           </View>
         ))}
         <Text style={styles.caption}>{JOURNAL_SCOPE_NOTE}</Text>
-      </View>
+      </ScrollView>
       <ActionButton label="Done" variant="primary" onPress={() => onClearIntent?.()} />
     </View>
   );

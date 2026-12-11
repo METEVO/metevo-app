@@ -57,6 +57,7 @@ export interface MockContactRequestRelayOptions {
 
 /** In-process stand-in for demos and tests: the first poll is pending, the
  * next one returns the recipient's answer. */
+// MOCK: answers with a made-up contact.
 export function createMockContactRequestRelay(options: MockContactRequestRelayOptions): ContactRequestRelay {
   const requests = new Map<string, { to: ContactDetails; polled: boolean }>();
   let sequence = 0;

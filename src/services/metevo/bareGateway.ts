@@ -200,12 +200,6 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
           regtestDevHooksEnabled() && device.regtestMnemonic
             ? device.regtestMnemonic
             : mnemonic;
-        console.log(
-          '[metevo] openWallet: device config loaded, peer',
-          device.lspPeerUri ?? '(none)',
-          'vss',
-          device.vssUrl ?? '(disabled)',
-        );
         if (
           regtestDevHooksEnabled() &&
           device.regtestClearFenceOnce === true &&
@@ -285,6 +279,7 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       }
       return (await request('submitPayment', {
         invoice: proposal.invoice,
+        expected: proposal.expected,
       })) as { paymentHash: string | null };
     },
     async decodeInvoice(invoice) {

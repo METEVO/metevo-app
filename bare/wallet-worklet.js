@@ -18,6 +18,7 @@ import fs from 'bare-fs'
 import WalletManagerRgbLightning, { BareRgbLightningBinding } from '@utexo/wdk-rgb-lightning'
 import {
   PaymentValidationError,
+  assertInvoiceMatchesReview,
   assertPayableInvoice,
   assertRgbReceiveRequest,
   decodedInvoiceView,
@@ -111,7 +112,6 @@ let backupChain = Promise.resolve()
 const CHANNEL_POLL_INTERVAL_MS = 2_000
 const DEFAULT_CHANNEL_TIMEOUT_MS = 120_000
 const SQLITE_MAGIC = 'SQLite format 3\0'
-const VSS_SESSION_MARKER = '.vss-session-active'
 
 function waitFor(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -226,6 +226,9 @@ function classifyErrorCode(cause) {
   if (/VSS restore failed|VSS fence (read|acquire) failed|FailedVssInit/i.test(message)) {
     return 'WalletVssUnreachableError'
   }
+  if (/FailedPeerConnection/.test(message)) {
+    return 'BankUnreachableError'
+  }
   if (
     /SQLite|malformed|not a database|corrupt|InvalidValue|ChannelManager|deserialize|decode|ExternalSignerMismatch|CorruptedMnemonic|key_source|InvalidData|UnexpectedEof|database disk image/i.test(
       message,
@@ -234,29 +237,6 @@ function classifyErrorCode(cause) {
     return 'WalletStateCorruptedError'
   }
   return null
-}
-
-function writeVssSessionMarker(dataDir) {
-  try {
-    const target = `${dataDir}/${VSS_SESSION_MARKER}`
-    const temp = `${target}.tmp`
-    fs.writeFileSync(temp, JSON.stringify({ active: true, updatedAt: Date.now() }))
-    fs.renameSync(temp, target)
-  } catch (cause) {
-    console.warn('[worklet] could not write VSS session marker:', cause)
-  }
-}
-
-function clearVssSessionMarker(dataDir) {
-  if (!dataDir) return
-  try {
-    const target = `${dataDir}/${VSS_SESSION_MARKER}`
-    if (fileExists(target)) {
-      fs.unlinkSync(target)
-    }
-  } catch {
-    /* ignore */
-  }
 }
 
 function recoverInterruptedRehydrationBackup(dataDir) {
@@ -400,14 +380,13 @@ async function isPeerConnected(account, peerPubkey) {
 async function connectLspPeerIdempotent(account, peerUri) {
   const peerPubkey = String(peerUri).split('@')[0]
   if (peerPubkey && (await isPeerConnected(account, peerPubkey))) {
-    console.log('[worklet] LSP peer already connected:', peerPubkey)
     return
   }
   if (typeof account.connectPeer !== 'function') {
     return
   }
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    console.log('[worklet] connecting peer (attempt ' + attempt + '):', peerUri)
+    console.log('[worklet] connecting peer, attempt ' + attempt)
     try {
       await account.connectPeer(peerUri)
       console.log('[worklet] peer connected')
@@ -499,7 +478,6 @@ async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeo
 
 async function discardFailedOpen() {
   const failedWallet = wallet
-  const dataDir = activeDataDir
   wallet = null
   activeDataDir = null
   activeVssEnabled = false
@@ -509,7 +487,6 @@ async function discardFailedOpen() {
   }
   try {
     await shutdownMetevoWallet(failedWallet)
-    clearVssSessionMarker(dataDir)
   } catch (cause) {
     console.warn('[worklet] shutdown after failed open did not complete:', cause)
   }
@@ -552,14 +529,8 @@ async function takeOverFromVss(mnemonic, walletConfig) {
 }
 
 async function connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs }) {
-  if (activeVssEnabled) {
-    writeVssSessionMarker(walletConfig.dataDir)
-  }
-
-  const info = await wallet.account.getNodeInfo()
-  console.log('[worklet] node unlocked! pubkey:', info && info.pubkey)
+  await wallet.account.getNodeInfo()
   usdmAssetId = await findAssetIdByTicker(wallet.account)
-  console.log('[worklet] initial usdmAssetId:', usdmAssetId)
 
   emitProgress('connecting-lsp', 'Connecting to the METEVO LSP…')
   if (lspPeerUri) {
@@ -576,7 +547,6 @@ async function connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs 
       usdmAssetId = await findAssetIdByTicker(wallet.account)
     }
     status = await getMetevoWalletStatus(wallet.account, usdmAssetId)
-    console.log('[worklet] poll status:', JSON.stringify(status))
   }
   lastObservedBalance = status.usdmBaseUnits
 
@@ -629,13 +599,23 @@ async function readStatus() {
     btcSpendableSat: status.btcSpendableSat,
     balanceUsdmBaseUnits: status.usdmBaseUnits,
     channelReady: status.usdmChannelReady,
+    channelUnreachable: status.usdmChannelOpen && !status.usdmChannelReady,
   }
 }
 
-async function submitPayment({ invoice }) {
+async function submitPayment({ invoice, expected }) {
   // Real-node boundary: a non-bolt11 proposal fails before sendPayment.
   assertPayableInvoice(invoice)
-  const response = await requireOpenWallet().account.sendPayment({ invoice })
+  const { account } = requireOpenWallet()
+  if (expected) {
+    usdmAssetId = usdmAssetId || (await findAssetIdByTicker(account))
+    assertInvoiceMatchesReview(
+      decodedInvoiceView(await account.decodeInvoice(invoice)),
+      expected,
+      usdmAssetId,
+    )
+  }
+  const response = await account.sendPayment({ invoice })
   const paymentHash = String(response?.payment_hash ?? response?.paymentHash ?? '')
   if (activeVssEnabled) {
     void triggerVssBackup('send-payment')
@@ -711,7 +691,6 @@ async function shutdown() {
     if (activeVssEnabled) {
       await triggerVssBackup('shutdown')
     }
-    const dirToClean = activeDataDir
     try {
       await shutdownMetevoWallet(wallet)
     } finally {
@@ -719,7 +698,6 @@ async function shutdown() {
       activeDataDir = null
       activeVssEnabled = false
       sessionGuard.releaseNode()
-      clearVssSessionMarker(dirToClean)
     }
   }
 }

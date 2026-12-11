@@ -39,6 +39,8 @@ export interface IntentCardProps {
   /** The voice pipeline's structured answer for this intent (untyped:
    * each card validates its own shape). */
   payload?: unknown;
+  /** Tells the home shell whether an incoming request may replace this card. */
+  onInterruptibleChange?: (interruptible: boolean) => void;
 }
 
 /** All known cards, registered by task content id. */
@@ -87,11 +89,13 @@ export function IntentCard({
   onClearIntent,
   onSelectIntent,
   payload,
+  onInterruptibleChange,
 }: {
   id: IntentId | null;
   onClearIntent?: () => void;
   onSelectIntent?: (intent: IntentId) => void;
   payload?: unknown;
+  onInterruptibleChange?: (interruptible: boolean) => void;
 }) {
   const ActiveCard = id === null ? null : CARDS[id];
 
@@ -104,6 +108,7 @@ export function IntentCard({
       onClearIntent={onClearIntent}
       onSelectIntent={onSelectIntent}
       payload={payload}
+      onInterruptibleChange={onInterruptibleChange}
     />
   );
 }

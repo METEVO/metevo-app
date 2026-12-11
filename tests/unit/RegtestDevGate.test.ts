@@ -51,7 +51,7 @@ function loadWith(dev: boolean, env: Record<string, string>) {
 }
 
 describe('regtest __DEV__ gate', () => {
-  test.each(['regtest', 'signet', 'mainnet'])(
+  test.each(['regtest', 'signet', 'testnet'])(
     'prompts the owner in release builds on %s',
     async (network) => {
       const { secureStore } = loadWith(false, { EXPO_PUBLIC_WALLET_NETWORK: network });
@@ -62,7 +62,7 @@ describe('regtest __DEV__ gate', () => {
     },
   );
 
-  test.each(['signet', 'mainnet'])(
+  test.each(['signet', 'testnet'])(
     'prompts the owner in dev builds on %s',
     async (network) => {
       const { secureStore } = loadWith(true, { EXPO_PUBLIC_WALLET_NETWORK: network });

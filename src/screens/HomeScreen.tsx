@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { BalancesCard } from '../components/BalancesCard';
@@ -23,6 +23,8 @@ import { pickHomePanel } from '../utils/homePanel';
 import { formatSats, formatUsdmBalance, usdmBaseUnitsToUsd } from '../utils/balanceFormat';
 import { archiveRecording } from '../utils/recordingArchive';
 import { pendingHomeEvent } from '../utils/pendingHomeEvent';
+import { resumePendingSettlements } from '../services/metevo/settlementRecorder';
+import type { IntentId } from '../types/intents';
 
 /**
  * Main (only) screen. The app opens straight into the connected home shell:
@@ -67,6 +69,9 @@ function HomeShell({ session }: { session: WalletSession }) {
   const inbox = useInvoiceInbox();
   const { controller: contactImports, active: contactImport, pendingCount } = useContactImport();
   const openedRequestRef = useRef<string | null>(null);
+  const [sendWaiting, setSendWaiting] = useState(false);
+  const cardInterruptible =
+    (intent !== null && READ_ONLY_CARDS.has(intent)) || (intent === 'send-usdm' && sendWaiting);
 
   // Debug support: copy each finished recording into the user-chosen
   // archive folder (SAF) so it is retrievable outside the app sandbox.
@@ -110,7 +115,13 @@ function HomeShell({ session }: { session: WalletSession }) {
   const channelProvisioning =
     session.wallet !== null && !nodeOffline && !session.wallet.channelReady;
   const connecting = session.connecting || (walletOpen ? false : !nodeOffline && session.errorMessage === null);
-  const { refreshWallet } = session;
+  const { refreshWallet, checkPayment } = session;
+  const walletPubkey = session.wallet?.nodePubkey ?? null;
+  useEffect(() => {
+    if (walletPubkey !== null && !nodeOffline) {
+      void resumePendingSettlements(checkPayment);
+    }
+  }, [walletPubkey, nodeOffline, checkPayment]);
 
   // One arbiter for incoming invoice requests and shared contacts. Neither
   // an external link nor an inbox poll may replace an active task.
@@ -121,6 +132,7 @@ function HomeShell({ session }: { session: WalletSession }) {
       walletReady,
       cardBusy: intent !== null,
       invoiceCardOpen: intent === 'invoice-request',
+      cardInterruptible,
       voiceBusy: voice.phase !== 'idle',
       hasInvoice: pending !== null && openedRequestRef.current !== pending.requestId,
       hasContact: contactImport !== null || pendingCount > 0,
@@ -131,7 +143,7 @@ function HomeShell({ session }: { session: WalletSession }) {
     } else if (next === 'import-contact' && contactImports.openNext(true)) {
       simulateIntent(next);
     }
-  }, [walletReady, intent, voice.phase, inbox.pending, contactImport, pendingCount, contactImports, simulateIntent]);
+  }, [walletReady, intent, cardInterruptible, voice.phase, inbox.pending, contactImport, pendingCount, contactImports, simulateIntent]);
 
   useEffect(() => {
     if (!walletOpen) {
@@ -197,6 +209,7 @@ function HomeShell({ session }: { session: WalletSession }) {
             onClearIntent={() => simulateIntent(null)}
             onSelectIntent={(next) => simulateIntent(next)}
             payload={payload}
+            onInterruptibleChange={setSendWaiting}
           />
         </>
       ) : panel === 'offline' ? (
@@ -275,10 +288,22 @@ function HomeShell({ session }: { session: WalletSession }) {
       ) : panel === 'provisioning' ? (
         <TaskPanel>
           <View style={styles.statusCopy}>
-            <Text style={styles.panelTitle}>{'Opening your USDm channel…'}</Text>
-            <Text style={styles.statusBody}>
-              Sending and receiving unlock when it is ready.
-            </Text>
+            {session.wallet?.channelUnreachable === true ? (
+              <>
+                <Text style={styles.panelTitle}>Cannot reach the payment network</Text>
+                <Text style={styles.statusBody}>
+                  Your USDm channel is still there. Sending and receiving come back when the
+                  connection does.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.panelTitle}>{'Opening your USDm channel…'}</Text>
+                <Text style={styles.statusBody}>
+                  Sending and receiving unlock when it is ready.
+                </Text>
+              </>
+            )}
           </View>
         </TaskPanel>
       ) : (
@@ -287,6 +312,7 @@ function HomeShell({ session }: { session: WalletSession }) {
           onClearIntent={() => simulateIntent(null)}
           onSelectIntent={(next) => simulateIntent(next)}
           payload={payload}
+          onInterruptibleChange={setSendWaiting}
         />
       )}
       </BackActionProvider>
@@ -323,6 +349,8 @@ function HomeShell({ session }: { session: WalletSession }) {
     </View>
   );
 }
+
+const READ_ONLY_CARDS = new Set<IntentId>(['read-balance', 'read-transactions', 'read-spending-overview']);
 
 /** Background poll cadence while the LSP provisions the USDm channel. */
 const CHANNEL_REFRESH_INTERVAL_MS = 5_000;

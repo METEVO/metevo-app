@@ -271,6 +271,11 @@ describe('Home incoming-event arbitration', () => {
     expect(pendingHomeEvent(ready)).toBe('import-contact');
     expect(pendingHomeEvent({ ...ready, hasContact: false })).toBeNull();
   });
+  test('a request replaces a read-only or waiting card, never a busy one', () => {
+    expect(pendingHomeEvent({ ...ready, hasInvoice: true, cardBusy: true, cardInterruptible: true })).toBe('invoice-request');
+    expect(pendingHomeEvent({ ...ready, hasInvoice: true, cardBusy: true, cardInterruptible: false })).toBeNull();
+    expect(pendingHomeEvent({ ...ready, hasContact: true, cardBusy: true, cardInterruptible: true })).toBeNull();
+  });
   test('a newer invoice request replaces an open invoice-request card', () => {
     const invoiceCardOpen = { ...ready, cardBusy: true, invoiceCardOpen: true };
     expect(pendingHomeEvent({ ...invoiceCardOpen, hasInvoice: true })).toBe('invoice-request');

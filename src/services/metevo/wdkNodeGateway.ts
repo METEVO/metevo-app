@@ -1,6 +1,6 @@
 import { ENV } from '../../config/env';
 import { walletConfigFromDevice } from './deviceConfig';
-import { PaymentValidationError, assertPayableInvoice, assertRgbReceiveRequest, decodedInvoiceView, describeInvoiceMismatch, getPaymentStatus } from './paymentGuard';
+import { PaymentValidationError, assertInvoiceMatchesReview, assertPayableInvoice, assertRgbReceiveRequest, decodedInvoiceView, getPaymentStatus } from './paymentGuard';
 import type {
   WalletProgressListener,
   WalletSessionGateway,
@@ -103,6 +103,7 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
         btcSpendableSat: status.btcSpendableSat,
         balanceUsdmBaseUnits: status.usdmBaseUnits,
         channelReady: status.usdmChannelReady,
+        channelUnreachable: status.usdmChannelOpen && !status.usdmChannelReady,
       };
     },
     async submitPayment(proposal) {
@@ -113,15 +114,8 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
       // validation here instead of reaching sendPayment.
       assertPayableInvoice(proposal.invoice);
       if (proposal.expected !== undefined) {
-        // The invoice may come from the relay: pay only the payment the user
-        // reviewed (same payee, asset and amount).
         const decoded = decodedInvoiceView(await wallet.account.decodeInvoice(proposal.invoice));
-        const mismatch = describeInvoiceMismatch(decoded, proposal.expected, usdmAssetId);
-        if (mismatch !== null) {
-          throw new PaymentValidationError(
-            `the invoice ${mismatch} does not match the reviewed payment; nothing was submitted`,
-          );
-        }
+        assertInvoiceMatchesReview(decoded, proposal.expected, usdmAssetId);
       }
       const response = (await wallet.account.sendPayment({
         invoice: proposal.invoice,

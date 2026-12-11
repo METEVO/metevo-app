@@ -63,7 +63,8 @@ export class MetevoLspError extends Error {
   readonly body: string;
 
   constructor(endpoint: string, status: number, body: string, cause?: unknown) {
-    super(`Metevo LSP ${endpoint} -> HTTP ${status || 'transport failure'}: ${body}`);
+    // The query string can carry the node pubkey; messages end up in logs.
+    super(`Metevo LSP ${endpoint.split('?')[0]} -> HTTP ${status || 'transport failure'}: ${body}`);
     this.name = 'MetevoLspError';
     this.endpoint = endpoint;
     this.status = status;

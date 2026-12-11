@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ENV } from '../config/env';
 import { isKnownContact } from '../services/metevo/contacts';
 import { invoicePaysAnotherNode } from '../services/metevo/paymentGuard';
-import { recordSettledPayment } from '../services/metevo/paymentJournal';
+import { recordWhenSettled } from '../services/metevo/settlementRecorder';
+import { getContactNfcStatus } from '../services/metevo/contactNfc';
+import { nfcUnavailableNote } from './useNfcStatus';
 import type { DecodedInvoiceView } from '../services/metevo/paymentGuard';
 import {
   DirectRouteHint,
@@ -61,8 +63,14 @@ const GROUP_JOIN_TIMEOUT_MS = 30_000;
 const INVOICE_FETCH_TIMEOUT_MS = 10_000;
 
 export function useInPersonPayment() {
-  const { hasUsableChannelWith, connectPeer, submitPayment, decodeInvoice } =
-    useWalletSession();
+  const {
+    checkPayment,
+    connectPeer,
+    decodeInvoice,
+    hasUsableChannelWith,
+    submitPayment,
+    wallet,
+  } = useWalletSession();
   const watcher = useTransferWatcher();
   const [stage, setStage] = useState<InPersonStage>('idle');
   const [proposal, setProposal] = useState<InPersonProposal | null>(null);
@@ -109,6 +117,10 @@ export function useInPersonPayment() {
         throw new Error(
           'NFC requires the debug APK build with the native local-link module',
         );
+      }
+      const nfcNote = nfcUnavailableNote(await getContactNfcStatus());
+      if (nfcNote !== null) {
+        throw new Error(nfcNote);
       }
       // Wi-Fi Direct is used after the tap; request the runtime permission
       // before scanning so a clean install can join the receiver's group.
@@ -230,6 +242,19 @@ export function useInPersonPayment() {
       enterStage('unknown');
       return;
     }
+    if (paymentHash !== null && proposal.decoded.assetAmount !== null) {
+      void recordWhenSettled({
+        paymentHash,
+        walletKey: wallet?.nodePubkey ?? 'unavailable',
+        check: checkPayment,
+        entry: {
+          direction: 'sent',
+          amountUsdm: proposal.decoded.assetAmount / USDM_BASE_UNITS_PER_USD,
+          counterparty: null,
+          channel: 'in-person',
+        },
+      });
+    }
     enterStage('watching');
     // A Lightning payment never shows up in the on-chain transfer list, so
     // follow its payment hash. Without one, the honest outcome is unknown.
@@ -239,22 +264,13 @@ export function useInPersonPayment() {
     }
     const result = await safeWatchPayment(() => watcher.watchPayment(paymentHash));
     if (result.status === 'settled') {
-      if (proposal.decoded.assetAmount !== null) {
-        void recordSettledPayment({
-          direction: 'sent',
-          amountUsdm: proposal.decoded.assetAmount / USDM_BASE_UNITS_PER_USD,
-          counterparty: null,
-          channel: 'in-person',
-          demo: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock',
-        });
-      }
       enterStage('settled');
     } else if (result.status === 'failed') {
       enterStage('failed');
     } else {
       enterStage('unknown');
     }
-  }, [connectPeer, enterStage, proposal, submitPayment, watcher]);
+  }, [checkPayment, connectPeer, enterStage, proposal, submitPayment, wallet?.nodePubkey, watcher]);
 
   const cancel = useCallback(() => {
     if (stageRef.current === 'watching' || stageRef.current === 'paying') {

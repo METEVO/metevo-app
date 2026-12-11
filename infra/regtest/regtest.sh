@@ -140,6 +140,7 @@ unlock_node() {
   fi
 }
 
+# MOCK: regtest only. Coins are mined and sent by script to fund the nodes.
 fund_node() {
   local node=$1 address spendable
   spendable=$(rln "$node" POST /btcbalance '{"skip_sync":false}' | jq -r '.vanilla.spendable')

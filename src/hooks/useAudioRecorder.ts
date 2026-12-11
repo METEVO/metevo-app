@@ -56,19 +56,9 @@ export interface UseAudioRecorderValue {
 }
 
 /**
- * Recording state machine for the TALK button (Step 3.4).
- *
- * - One tap starts, the next tap stops.
- * - While recording, EXPO_PUBLIC_RECORDING_ALLOW_AUTO_STOP (env) enables the
- *   silence detection: after EXPO_PUBLIC_RECORDING_SILENCE_TIMEOUT_MS
- *   (env, default 3s) without speech, the recording stops itself.
- * - Mic levels arrive via expo-audio's metering poll (interval also
- *   env-driven) and feed both the silence timer and the visualizer.
- * - Every stop path funnels through a single guarded transition, so the
- *   manual stop and the silence timer can never race into a double stop.
- *
- * Deliberately out of scope (foundation): playback, transcription, intent
- * recognition. The hook ends at the onRecordingComplete seam.
+ * Recording state machine for the TALK button. Every stop path (release or
+ * silence timeout) goes through one guarded transition, so the two can never
+ * race into a double stop.
  */
 export function useAudioRecorder(
   onComplete: (recordingUri: string | null) => void,

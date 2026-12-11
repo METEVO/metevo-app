@@ -7,8 +7,9 @@ import {
   createMockInvoiceRelay,
 } from '../services/metevo/invoiceRelay';
 import { findContactByName, isValidNodePubkey } from '../services/metevo/contacts';
-import { PaymentValidationError } from '../services/metevo/paymentGuard';
+import { PaymentValidationError, describeInvoiceMismatch } from '../services/metevo/paymentGuard';
 import { recordSettledPayment } from '../services/metevo/paymentJournal';
+import { recordWhenSettled, startSettlementTracking } from '../services/metevo/settlementRecorder';
 import { ReviewedPayment } from '../services/metevo/wallet-gateway';
 import { loadRelayClient } from '../services/metevo/relayClient';
 import { PaymentVoiceIntent } from '../services/metevo/paymentIntent';
@@ -52,12 +53,18 @@ export interface PaymentFlowProposal {
   requestId: string;
   /** What the user reviewed; the gateway refuses a mismatching invoice. */
   expected: ReviewedPayment;
+  /** Known before sending, so the history entry survives a closed app. */
+  paymentHash?: string | null;
 }
+
+const UNKNOWN_RECHECK_INTERVAL_MS = 10_000;
 
 /** Relay answer polling: the recipient has up to 90 s to confirm the
  * request and create the invoice on their own node. */
 const RELAY_POLL_INTERVAL_MS = 1_500;
 const RELAY_ANSWER_TIMEOUT_MS = 90_000;
+/** Phone clocks drift; an invoice made this long before the request still counts. */
+const INVOICE_CLOCK_SKEW_SEC = 120;
 
 /** USDm has 8 decimals: 20 USDm = 2_000_000_000 base units. */
 const USDM_BASE_UNITS_PER_USD = 10 ** 8;
@@ -96,7 +103,7 @@ function journalSettledSend(proposal: PaymentFlowProposal, hash: string, walletK
 }
 
 export function usePaymentFlow() {
-  const { submitPayment, checkPayment, wallet } = useWalletSession();
+  const { submitPayment, checkPayment, decodeInvoice, wallet } = useWalletSession();
   const watcher = useTransferWatcher();
   const [stage, setStage] = useState<PaymentFlowStage>('idle');
   const [proposal, setProposal] = useState<PaymentFlowProposal | null>(null);
@@ -208,6 +215,7 @@ export function usePaymentFlow() {
           return;
         }
         const relay = await ensureRelay();
+        const notBeforeSec = Math.floor(Date.now() / 1000) - INVOICE_CLOCK_SKEW_SEC;
         const request = await relay.requestInvoice({
           recipientPubkey,
           senderPubkey: wallet?.nodePubkey ?? null,
@@ -220,20 +228,30 @@ export function usePaymentFlow() {
           const answer = await relay.pollResponse(request.requestId);
           if (abandoned()) return;
           if (answer.status === 'delivered') {
+            const expected: ReviewedPayment = {
+              // In mock mode the "recipient" is a label, not a node.
+              payeePubkey: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock' ? null : recipientPubkey,
+              assetAmountBaseUnits: intent.amount * USDM_BASE_UNITS_PER_USD,
+              ...(ENV.EXPO_PUBLIC_WALLET_MODE === 'mock' ? {} : { notBeforeSec }),
+            };
+            let paymentHash: string | null = null;
+            if (ENV.EXPO_PUBLIC_WALLET_MODE !== 'mock') {
+              const decoded = await decodeInvoice(answer.invoice).catch(() => null);
+              paymentHash = decoded?.paymentHash ?? null;
+              if (abandoned()) return;
+              if (decoded === null || describeInvoiceMismatch(decoded, expected, null) !== null) {
+                failWith('The answer was not a valid invoice for this request. Nothing was paid.');
+                return;
+              }
+            }
             setProposal({
               recipient: intent.recipient,
               asset: intent.asset,
               amount: intent.amount,
               invoice: answer.invoice,
               requestId: request.requestId,
-              expected: {
-                // In mock mode the "recipient" is a label, not a node.
-                payeePubkey:
-                  ENV.EXPO_PUBLIC_WALLET_MODE === 'mock'
-                    ? null
-                    : recipientPubkey,
-                assetAmountBaseUnits: intent.amount * USDM_BASE_UNITS_PER_USD,
-              },
+              expected,
+              paymentHash,
             });
             const warning = lowBalanceWarning(
               intent.amount,
@@ -265,7 +283,7 @@ export function usePaymentFlow() {
         failWith('The invoice request failed. Try again.');
       }
     },
-    [ensureRelay, enterStage, failWith, wallet?.nodePubkey],
+    [decodeInvoice, ensureRelay, enterStage, failWith, wallet?.nodePubkey],
   );
 
   const confirm = useCallback(async () => {
@@ -307,6 +325,21 @@ export function usePaymentFlow() {
       }
     }
     enterStage('submitting');
+    const historyEntry = {
+      direction: 'sent' as const,
+      amountUsdm: proposal.amount,
+      counterparty: proposal.recipient,
+      channel: 'remote' as const,
+    };
+    const walletKey = walletRef.current?.nodePubkey ?? 'unavailable';
+    if (proposal.paymentHash) {
+      await startSettlementTracking({
+        paymentHash: proposal.paymentHash,
+        walletKey,
+        check: checkPayment,
+        entry: historyEntry,
+      });
+    }
     let submitted: SubmittedPayment;
     try {
       submitted = await submitPayment({
@@ -327,6 +360,14 @@ export function usePaymentFlow() {
       // is unknown - never an automatic resend.
       enterStage('unknown');
       return;
+    }
+    if (submitted.paymentHash !== null && !proposal.paymentHash) {
+      void recordWhenSettled({
+        paymentHash: submitted.paymentHash,
+        walletKey,
+        check: checkPayment,
+        entry: historyEntry,
+      });
     }
     // A Lightning payment never appears in the on-chain transfer list, so
     // watch its payment hash; the transfer watcher is for on-chain sends.
@@ -391,6 +432,16 @@ export function usePaymentFlow() {
       setNote('Still not confirmed. Do not pay again. Check again in a minute.');
     }
   }, [checkPayment, enterStage, proposal]);
+
+  // The "not sure" card follows the payment by itself; the button stays for
+  // people who want an answer now.
+  useEffect(() => {
+    if (stage !== 'unknown' || paymentHashRef.current === null) {
+      return undefined;
+    }
+    const timer = setInterval(() => void checkStatus(), UNKNOWN_RECHECK_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [stage, checkStatus]);
 
   const cancel = useCallback(() => {
     if (!canCancelPaymentStage(stageRef.current)) {

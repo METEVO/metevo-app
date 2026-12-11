@@ -1,18 +1,9 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 /**
- * Recording archive (debug/foundation phase).
- *
- * Recordings are created inside the app sandbox (Expo Go's private cache),
- * which no file manager can reach. Android's Storage Access Framework
- * solves this without any storage permissions: the user picks a folder
- * once (e.g. Downloads/METEVO), we remember it in a tiny pointer file
- * inside our own sandbox, and every finished recording is copied there.
- * Files in the picked folder are visible to any file manager and
- * pullable over USB (adb pull).
- *
- * TODO(phase 2): the voice pipeline will consume recordings by uri directly;
- * archiving likely becomes an explicit "keep this one" action, not a copy.
+ * Debug aid, dev builds only: copies each recording into a folder the user
+ * picked through Android's Storage Access Framework, so it can be pulled
+ * off the phone.
  */
 
 /** Pointer file (inside our own sandbox) remembering the chosen folder. */
@@ -51,7 +42,7 @@ export async function chooseArchiveDirectory(): Promise<string | null> {
  * when no folder is chosen yet or the copy fails.
  */
 export async function archiveRecording(recordingUri: string): Promise<string | null> {
-  const directoryUri = await getArchiveDirectoryUri();
+  const directoryUri = __DEV__ ? await getArchiveDirectoryUri() : null;
   if (!directoryUri) {
     return null;
   }

@@ -6,12 +6,16 @@ export function pendingHomeEvent(state: {
   walletReady: boolean;
   cardBusy: boolean;
   invoiceCardOpen: boolean;
+  /** The open card is read-only or only waiting, so a request may replace it. */
+  cardInterruptible?: boolean;
   voiceBusy: boolean;
   hasInvoice: boolean;
   hasContact: boolean;
 }): 'invoice-request' | 'import-contact' | null {
   if (!state.walletReady || state.voiceBusy) return null;
-  if (state.hasInvoice && (!state.cardBusy || state.invoiceCardOpen)) return 'invoice-request';
+  if (state.hasInvoice && (!state.cardBusy || state.invoiceCardOpen || state.cardInterruptible)) {
+    return 'invoice-request';
+  }
   if (state.cardBusy) return null;
   return state.hasContact ? 'import-contact' : null;
 }

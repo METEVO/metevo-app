@@ -19,6 +19,9 @@ describe('describeWalletError', () => {
       describeWalletError(errorNamed('WalletConfigError', 'field details with values')),
     ).toBe('The wallet configuration has not been provisioned on this device.');
     expect(
+      describeWalletError(errorNamed('BankUnreachableError', 'Rln(FailedPeerConnection)')),
+    ).toMatch(/^Cannot reach the payment network/);
+    expect(
       describeWalletError(errorNamed('MetevoLspError', 'HTTP 500: raw server body')),
     ).toBe('The METEVO LSP could not be reached. Try again.');
     expect(

@@ -10,6 +10,8 @@ import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useBackAction } from '../../hooks/useBackAction';
 import { usePaymentFlow } from '../../hooks/usePaymentFlow';
 import { useWalletSession } from '../../hooks/useWalletSession';
+import { useNfcStatus } from '../../hooks/useNfcStatus';
+import { isLocalLinkNative } from '../../services/localelink';
 import { sendPaymentBackAction } from '../../utils/cardBackActions';
 import { StoredContact, listContacts } from '../../services/metevo/contacts';
 import {
@@ -40,6 +42,9 @@ export function SendPaymentCard(props: IntentCardProps) {
     [props.payload],
   );
   const intent = voiceIntent ?? tapIntent;
+  const nfcStatus = useNfcStatus();
+  const payInPerson =
+    isLocalLinkNative() && nfcStatus === 'unsupported' ? undefined : () => setInPerson(true);
 
   if (inPerson) {
     return <InPersonPaymentCard {...props} />;
@@ -49,7 +54,7 @@ export function SendPaymentCard(props: IntentCardProps) {
       <TapSendSetup
         {...props}
         onReady={setTapIntent}
-        onPayInPerson={() => setInPerson(true)}
+        onPayInPerson={payInPerson}
       />
     );
   }
@@ -57,7 +62,7 @@ export function SendPaymentCard(props: IntentCardProps) {
     <RelaySendPaymentCard
       intent={intent}
       {...props}
-      onPayInPerson={() => setInPerson(true)}
+      onPayInPerson={payInPerson}
     />
   );
 }
@@ -73,11 +78,12 @@ function TapSendSetup({
   onPayInPerson,
 }: IntentCardProps & {
   onReady: (intent: PaymentVoiceIntent) => void;
-  onPayInPerson: () => void;
+  onPayInPerson?: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const { wallet } = useWalletSession();
   const [contacts, setContacts] = useState<StoredContact[] | null>(null);
+  const [contactsError, setContactsError] = useState<string | null>(null);
   const [recipient, setRecipient] = useState<string | null>(null);
   const [amountDraft, setAmountDraft] = useState('');
   const [rejection, setRejection] = useState<string | null>(null);
@@ -90,9 +96,16 @@ function TapSendSetup({
 
   useEffect(() => {
     let alive = true;
-    void listContacts().then((stored) => {
-      if (alive) setContacts(stored);
-    });
+    listContacts().then(
+      (stored) => {
+        if (alive) setContacts(stored);
+      },
+      (cause: unknown) => {
+        if (!alive) return;
+        setContacts([]);
+        setContactsError(cause instanceof Error ? cause.message : 'Your contacts could not be loaded.');
+      },
+    );
     return () => {
       alive = false;
     };
@@ -109,10 +122,14 @@ function TapSendSetup({
       setRejection('Enter whole dollars, for example 20.');
       return;
     }
+    if (amount !== null && lowBalanceWarning(amount, wallet?.balanceUsdmBaseUnits ?? null) !== null) {
+      setRejection('That is more than your balance. Enter a smaller amount.');
+      return;
+    }
     setRejection(null);
     Keyboard.dismiss();
     onReady(intent);
-  }, [amountDraft, onReady, recipient]);
+  }, [amountDraft, onReady, recipient, wallet?.balanceUsdmBaseUnits]);
 
   if (contacts === null) {
     return (
@@ -128,7 +145,9 @@ function TapSendSetup({
       <View style={styles.panel}>
         <View style={styles.header}>
           <Text style={styles.title}>Who gets the money?</Text>
-          {contacts.length === 0 ? (
+          {contactsError !== null ? (
+            <Text style={styles.body}>{contactsError}</Text>
+          ) : contacts.length === 0 ? (
             <Text style={styles.body}>No contacts yet. Add someone in Contacts first.</Text>
           ) : (
             <ScrollView contentContainerStyle={styles.list}>
@@ -152,9 +171,9 @@ function TapSendSetup({
               onPress={() => onSelectIntent?.('contacts')}
               grow
             />
-          ) : (
+          ) : onPayInPerson !== undefined ? (
             <ActionButton label="Pay in person" variant="outlined" onPress={onPayInPerson} grow />
-          )}
+          ) : null}
         </View>
       </View>
     );
@@ -176,7 +195,7 @@ function TapSendSetup({
           autoFocus
         />
         <Text style={styles.caption}>Whole dollars only for now.</Text>
-        {draftBalanceWarning !== null && (
+        {draftBalanceWarning !== null && rejection === null && (
           <Text style={styles.rejection}>{draftBalanceWarning}</Text>
         )}
         {rejection !== null && <Text style={styles.rejection}>{rejection}</Text>}
@@ -197,6 +216,7 @@ function TapSendSetup({
 function RelaySendPaymentCard({
   intent,
   onClearIntent,
+  onInterruptibleChange,
   onPayInPerson,
 }: { intent: PaymentVoiceIntent } & IntentCardProps & { onPayInPerson?: () => void }) {
   const styles = useThemedStyles(makeStyles);
@@ -224,6 +244,14 @@ function RelaySendPaymentCard({
     // invoice request starts as soon as the card renders.
     void start(intent);
   }, [intent, start]);
+
+  // While only waiting for the other side, an incoming request may take the
+  // screen: two people paying each other would otherwise both time out.
+  const waitingForAnswer = stage === 'requesting';
+  useEffect(() => {
+    onInterruptibleChange?.(waitingForAnswer);
+  }, [onInterruptibleChange, waitingForAnswer]);
+  useEffect(() => () => onInterruptibleChange?.(false), [onInterruptibleChange]);
 
   const finish = useCallback(() => {
     cancel();
@@ -352,11 +380,9 @@ function RelaySendPaymentCard({
             grow
           />
         </View>
-        <ActionButton
-          label="Pay in person instead"
-          variant="outlined"
-          onPress={() => onPayInPerson?.()}
-        />
+        {onPayInPerson !== undefined && (
+          <ActionButton label="Pay in person instead" variant="outlined" onPress={onPayInPerson} />
+        )}
       </View>
     );
   }

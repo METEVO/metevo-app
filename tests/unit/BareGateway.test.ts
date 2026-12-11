@@ -138,6 +138,34 @@ afterEach(() => {
 });
 
 describe('bare gateway ipc bridge', () => {
+  test('hands the reviewed payment to the worklet with the invoice', async () => {
+    const gateway = createBareWalletSessionGateway();
+    const expected = { payeePubkey: `02${'a'.repeat(64)}`, assetAmountBaseUnits: 100 };
+
+    const paying = gateway.submitPayment({ invoice: 'lnbcrt1test', expected });
+    await flushMicrotasks();
+
+    const worklet = lastWorklet();
+    for (const line of worklet.written) {
+      const check = JSON.parse(line);
+      emitFromWorklet(worklet, {
+        id: check.id,
+        ok: true,
+        result:
+          check.method === 'decodeInvoice'
+            ? { payeePubkey: expected.payeePubkey, assetId: 'rgb:usdm', assetAmount: 100 }
+            : { usdmAssetId: 'rgb:usdm', nodePubkey: null, btcSpendableSat: 0, balanceUsdmBaseUnits: 0, channelReady: true },
+      });
+    }
+    await flushMicrotasks();
+
+    const request = JSON.parse(worklet.written.at(-1)!);
+    expect(request.method).toBe('submitPayment');
+    expect(request.params).toEqual({ invoice: 'lnbcrt1test', expected });
+    emitFromWorklet(worklet, { id: request.id, ok: true, result: { paymentHash: null } });
+    await paying;
+  });
+
   test('asks the worklet to take over only through takeOverWallet', async () => {
     const gateway = createBareWalletSessionGateway();
 

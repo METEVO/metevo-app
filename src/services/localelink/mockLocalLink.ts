@@ -91,6 +91,7 @@ interface PendingFetch {
  * previews and Jest. The socket is simulated; the lifecycle rules (teardown
  * releases served state and rejects pending fetches) are the real contract.
  */
+// MOCK: no NFC or Wi-Fi Direct hardware is touched.
 export function createMockLocalLink(defaultPort = 48_444): LocalLink {
   let credentials: LocalLinkCredentials | null = null;
   let served: {
