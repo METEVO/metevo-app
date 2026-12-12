@@ -2,10 +2,10 @@
 
 ## Status
 
-In progress. The addon-loading layer is fixed in this repo; the remaining
-abort happens inside the prebuilt QVAC/bare-kit native stack once the
-fabric addon is actually used, and is version-sensitive to the
-`react-native-bare-kit` Android binding.
+Historical investigation, kept because the underlying native crash class is
+still reachable. The addon-loading layer is fixed in this repo and the voice
+agent works in the current build; re-check on a physical device after any
+`react-native-bare-kit`, QVAC or addon change.
 
 ## Symptom
 
@@ -31,20 +31,16 @@ crash documented before, but a different trigger).
 
 1. **Addon loading (`CANNOT_LOAD: Cannot load addon 'linked:...'`)** — the
    worklet runtime resolves `linked:` addon specs only against the registry
-   compiled into its prebuilt `libbare-kit.so`; the bundle referenced addon
-   builds the registry does not know. Fix: `patches/@qvac+sdk+0.21.1.patch`
-   rewrites every `linked:` addon reference of the worker bundle (both plain
-   entries and the per-platform `{ android, ios }` maps) into `file:` URLs
-   inside the app's native library directory, which the runtime dlopens
-   directly. The directory comes from the provisioned device config
-   (`scripts/push-device-config.cjs`, `nativeLibraryDir`). Verified offline:
-   92-100 refs rewritten, zero `linked:libqvac__*` remaining.
+   compiled into its prebuilt `libbare-kit.so`. The current packaging step
+   includes the wallet addons in that bundle; the old runtime rewrite of
+   `linked:` references into `file:` URLs has been removed. Expiry note: if a
+   future addon is missing from the packed bundle, this crash class returns.
 
-2. **Plugin/engine mismatch** — the final app's `qvac.config.json` enabled
+2. **Plugin/engine mismatch** — this app's `qvac.config.json` enabled
    `tts-ggml` and `nmtcpp-translation`, but the configured TTS model
    (Supertonic) is an ONNX model: the ggml engine mis-parsed it (`Unknown
-   OLMo setting: token.trim`) inside a native callback. The working AI
-   implementation (edi) enables only `llamacpp-completion` and
+   OLMo setting: token.trim`) inside a native callback. The reference
+   implementation enables only `llamacpp-completion` and
    `whispercpp-transcription` and never loads TTS. `qvac.config.json` now
    matches that two-plugin set; the TTS plugin needs the `onnx-tts` engine
    (and a packaged `libonnxruntime.so`) before it can come back.
@@ -54,19 +50,17 @@ crash documented before, but a different trigger).
    matches the registry's `getSingleFileCachePath` layout and checksum, so
    no registry download is needed.
 
-## Remaining difference vs the working edi implementation
+## Remaining difference vs the reference implementation
 
-The edi app ran the identical worker bundle flow on
+The reference app ran the identical worker bundle flow on
 `react-native-bare-kit@0.15.6`, whose Android binding ships a prebuilt
-`classes.jar`. The final app pinned `0.15.5`, which uses TurboModule
+`classes.jar`. This app pins `0.15.5`, which uses TurboModule
 codegen (`specs/`, generated at build time). The native `libbare-kit.so`
-is byte-identical between the two versions, so the crash difference lives
+is byte-identical between the two versions, so any crash difference lives
 in the JS↔native callback plumbing that the binding version changes.
 
-Current attempt: `react-native-bare-kit@0.15.6` plus a one-line pin bump in
-`patches/@utexo+rgb-lightning-node-bare+0.2.0-beta.4.patch` (the staging
-hook validates the runtime by SHA; the 0.15.6 runtime bytes are identical
-to the pinned 0.15.5 ones, so the SHA review still holds).
+If the abort returns, try `react-native-bare-kit@0.15.6`: the runtime bytes
+are identical, but that path is not verified on a device here.
 
 ## Lesson
 

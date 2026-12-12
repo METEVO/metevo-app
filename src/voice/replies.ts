@@ -10,7 +10,7 @@ import type { ContactImportReview, PendingMatch } from '../services/metevo/conta
 
 const REPLY_TEMPLATES: Record<IntentId, string> = {
   'send-usdm': 'Opening the payment. Review the details and confirm.',
-  'send-btc': 'Opening the bitcoin payment. Review the details and confirm.',
+  'send-btc': 'Sending bitcoin is not available yet.',
   'create-usdm-invoice': 'Opening your payment request.',
   'read-transactions': 'Reading your recent transactions.',
   'read-spending-overview': 'Reading your spending summary.',

@@ -37,15 +37,15 @@ polls for up to 90 seconds.
 1. Start the stack and the relay (the LSP needs the relay build):
 
    ```bash
-   cd metevo-final-app/infra/regtest
+   cd <repo>/infra/regtest
    ./regtest.sh up
    ./regtest.sh lsp-build      # builds ../../../utexo-lsp into utexo-lsp:latest
-   ./regtest.sh lsp            # serves :8080, SQLite in a named volume
+   ./regtest.sh lsp            # serves 127.0.0.1:8080, SQLite in a named volume
    adb reverse tcp:8080 tcp:8080
    ```
 
 2. On the phone, add Bob once: **Contacts → Add contact**, name `Bob` and the
-   pubkey from `./regtest.sh status` (or `./regtest.sh pubkey bob`). The
+   pubkey from the `pubkey=` line of `./regtest.sh status`. The
    bearer token comes from `scripts/device-wallet-config.json`
    (`lspBearerToken`), or `METEVO_LSP_APAY_TOKEN` in `infra/regtest/.env`.
 
@@ -81,7 +81,7 @@ polls for up to 90 seconds.
 
 - `utexo-lsp`: `go test ./internal/lspapi` covers delivery, decline, expiry,
   auth, ownership and single-use answers against a real SQLite store.
-- `metevo-final-app`: `tests/unit/InvoiceRelay.test.ts` covers the client
+- `metevo-app`: `tests/unit/InvoiceRelay.test.ts` covers the client
   contract (request, poll, inbox, answer) and `tests/unit/Contacts.test.ts`
   covers name/pubkey resolution and validation.
 

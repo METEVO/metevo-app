@@ -27,8 +27,8 @@ import { describeWalletError } from '../utils/walletErrors';
  * The app is one fixed flow: it opens straight into the home shell with the
  * English voice agent, and the wallet (EXPO_PUBLIC_WALLET_MODE, the Docker
  * regtest node in remote mode) connects automatically on mount. There is no
- * sign-in, no wallet creation and no onboarding: the node holds the keys,
- * so the phone has nothing to unlock.
+ * sign-in and no onboarding: an existing seed opens, or the wdk runtime
+ * creates one silently behind the device lock.
  */
 
 /** The session language is fixed: the voice agent runs English models. */

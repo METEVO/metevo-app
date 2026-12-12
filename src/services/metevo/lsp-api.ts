@@ -27,8 +27,7 @@ export interface MetevoClaimResult {
 }
 
 /**
- * Invoice-relay contract (client side; the utexo-lsp routes are a
- * documented follow-up):
+ * Invoice-relay contract (client side; the server is the `utexo-lsp` repo):
  * - POST /metevo/invoice-request  { recipient, asset_id?, amount_usd }
  *     -> { request_id, expires_at }  (the LSP forwards the request to the
  *        recipient's active node, which answers with a wallet.createInvoice
@@ -64,7 +63,8 @@ export class MetevoLspError extends Error {
   readonly body: string;
 
   constructor(endpoint: string, status: number, body: string, cause?: unknown) {
-    super(`Metevo LSP ${endpoint} -> HTTP ${status || 'transport failure'}: ${body}`);
+    // The query string can carry the node pubkey; messages end up in logs.
+    super(`Metevo LSP ${endpoint.split('?')[0]} -> HTTP ${status || 'transport failure'}: ${body}`);
     this.name = 'MetevoLspError';
     this.endpoint = endpoint;
     this.status = status;

@@ -6,6 +6,7 @@ android/build/
 android/local.properties
 build/
 *.log
+.env
 .env.local
 scripts/device-wallet-config.json
 ios/Pods/
@@ -29,6 +30,10 @@ bare/compiled/
 
 # Personal build/setup guides (kept local only)
 docs/ios-build.md
+
+# Release signing keys and local node data
+*.jks
+data_metevo_test/
 
 # A symlink named node_modules is not matched by "node_modules/" and
 # would otherwise be committed by a blanket git add.

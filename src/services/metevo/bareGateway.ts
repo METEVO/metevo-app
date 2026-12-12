@@ -1,6 +1,6 @@
 import { AppState } from 'react-native';
 
-import { PaymentValidationError } from './paymentGuard';
+import { PaymentValidationError, describeInvoiceMismatch, requireExpectedAssetId } from './paymentGuard';
 import { ENV } from '../../config/env';
 import { regtestDevHooksEnabled } from '../../config/regtestDev';
 import {
@@ -36,6 +36,7 @@ type WorkletInstance = {
     write(chunk: Uint8Array): void;
   };
   start(entry: string, source: string): void;
+  terminate?: () => void;
 };
 type PendingRequest = {
   resolve: (value: unknown) => void;
@@ -67,7 +68,6 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
     // require() works identically in debug and Android release APKs, and
     // preserves `linked:libXXX.so` addon specifiers for bare-module@7.0.3.
     const bundleContent = require('../../../bare/wallet.bundle.js') as string;
-    console.log('[metevo] worklet: bundle loaded,', bundleContent.length, 'chars');
 
     // Lazy require: bare-kit's JS calls TurboModuleRegistry.getEnforcing at
     // import time, which must never happen in runtimes without the native
@@ -87,7 +87,6 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       }
     });
     started.start(WORKLET_ENTRY_NAME, bundleContent);
-    console.log('[metevo] worklet: start() accepted');
     worklet = started;
 
     // Trigger an encrypted VSS checkpoint whenever Android backgrounds the app.
@@ -201,12 +200,6 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
           regtestDevHooksEnabled() && device.regtestMnemonic
             ? device.regtestMnemonic
             : mnemonic;
-        console.log(
-          '[metevo] openWallet: device config loaded, peer',
-          device.lspPeerUri ?? '(none)',
-          'vss',
-          device.vssUrl ?? '(disabled)',
-        );
         if (
           regtestDevHooksEnabled() &&
           device.regtestClearFenceOnce === true &&
@@ -264,8 +257,29 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
       return (await request('readStatus')) as WalletSessionSnapshot;
     },
     async submitPayment(proposal) {
+      // The invoice may come from the relay: refuse anything that is not the
+      // payment the user reviewed, exactly like the remote gateway.
+      if (proposal.expected !== undefined) {
+        const [decoded, status] = await Promise.all([
+          request('decodeInvoice', { invoice: proposal.invoice }) as Promise<
+            import('./paymentGuard').DecodedInvoiceView
+          >,
+          request('readStatus') as Promise<WalletSessionSnapshot>,
+        ]);
+        const mismatch = describeInvoiceMismatch(
+          decoded,
+          proposal.expected,
+          requireExpectedAssetId(status.usdmAssetId ?? null),
+        );
+        if (mismatch !== null) {
+          throw new PaymentValidationError(
+            `the invoice ${mismatch} does not match the reviewed payment; nothing was submitted`,
+          );
+        }
+      }
       return (await request('submitPayment', {
         invoice: proposal.invoice,
+        expected: proposal.expected,
       })) as { paymentHash: string | null };
     },
     async decodeInvoice(invoice) {
@@ -298,8 +312,15 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
         appStateSub = null;
       }
       if (worklet !== null) {
-        await request('shutdown');
-        worklet = null;
+        const instance = worklet;
+        try {
+          await request('shutdown');
+        } finally {
+          // The node is closed; stop the Bare runtime too, so no worker
+          // thread or socket survives a wallet shutdown.
+          worklet = null;
+          instance.terminate?.();
+        }
       }
     },
   };

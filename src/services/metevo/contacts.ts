@@ -53,8 +53,32 @@ function normalizePubkey(nodePubkey: string): string {
   return nodePubkey.trim().toLowerCase();
 }
 
+// Cyrillic and Greek letters drawn like Latin ones: "Alice" spelled with a
+// Cyrillic A must count as the same name as the Latin one.
+const LOOKALIKES: Record<string, string> = Object.fromEntries(
+  (
+    [
+      [0x430, 'a'], [0x432, 'b'], [0x441, 'c'], [0x435, 'e'], [0x4bb, 'h'], [0x456, 'i'],
+      [0x458, 'j'], [0x43a, 'k'], [0x43c, 'm'], [0x43d, 'h'], [0x43e, 'o'], [0x440, 'p'],
+      [0x442, 't'], [0x443, 'y'], [0x445, 'x'], [0x455, 's'], [0x501, 'd'], [0x4cf, 'l'],
+      [0x3b1, 'a'], [0x3b2, 'b'], [0x3b5, 'e'], [0x3b7, 'n'], [0x3b9, 'i'], [0x3ba, 'k'],
+      [0x3bd, 'v'], [0x3bf, 'o'], [0x3c1, 'p'], [0x3c4, 't'], [0x3c5, 'u'], [0x3c7, 'x'],
+    ] as const
+  ).map(([code, latin]) => [String.fromCodePoint(code), latin]),
+);
+
 function normalizeNameKey(name: string): string {
-  return name.trim().normalize('NFC').toLowerCase();
+  return Array.from(name.trim().normalize('NFC').toLowerCase(), (char) => LOOKALIKES[char] ?? char).join('');
+}
+
+/** Refuses a name that mixes alphabets, the usual way to imitate a contact. */
+function assertSingleScriptName(name: string): void {
+  const scripts = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u].filter((script) =>
+    script.test(name),
+  );
+  if (scripts.length > 1) {
+    throw new Error('contact name mixes letters from different alphabets');
+  }
 }
 
 function normalizeDetails(details: ContactDetails = {}): ContactDetails {
@@ -86,16 +110,26 @@ async function readList<T>(key: string, isEntry: (entry: Record<string, unknown>
   if (raw === null) {
     return [];
   }
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    return parsed.filter(
-      (entry) => typeof entry === 'object' && entry !== null && isEntry(entry),
-    ) as T[];
+    parsed = JSON.parse(raw);
   } catch {
-    return [];
+    parsed = null;
+  }
+  if (!Array.isArray(parsed)) {
+    // Never treat a damaged list as empty: the next save would replace it.
+    throw new ContactsDamagedError();
+  }
+  return parsed.filter(
+    (entry) => typeof entry === 'object' && entry !== null && isEntry(entry),
+  ) as T[];
+}
+
+/** The saved contact list cannot be read; it is left untouched. */
+export class ContactsDamagedError extends Error {
+  constructor() {
+    super('The saved contacts could not be read. They were left untouched.');
+    this.name = 'ContactsDamagedError';
   }
 }
 
@@ -146,6 +180,7 @@ export async function rememberContact(
   if (/[\u0000-\u001f\u007f-\u009f]|\p{Cf}/u.test(name)) {
     throw new Error('contact name contains invisible or control characters');
   }
+  assertSingleScriptName(trimmedName);
   if (!isValidNodePubkey(pubkey)) {
     throw new Error('contact node pubkey is invalid');
   }
@@ -197,6 +232,7 @@ export async function rememberPendingContact(name: string, details: ContactDetai
   if (trimmedName.length === 0) {
     throw new Error('contact name is required');
   }
+  assertSingleScriptName(trimmedName);
   const normalizedDetails = normalizeDetails(details);
   if (normalizedDetails.phone === undefined && normalizedDetails.email === undefined) {
     throw new Error('a phone number or an email is required');

@@ -94,8 +94,9 @@ const baseAppEnvSchema = z.object({
    * "wdk" drives the real @utexo/wdk-rgb-lightning node (debug APK builds),
    * and "remote" drives an rgb-lightning-node daemon over its REST API. */
   EXPO_PUBLIC_WALLET_MODE: z.enum(['mock', 'wdk', 'remote']).default('mock'),
-  /** Bitcoin network for the embedded wallet node. */
-  EXPO_PUBLIC_WALLET_NETWORK: z.enum(['regtest', 'testnet', 'signet', 'mainnet']).default('regtest'),
+  /** Bitcoin network for the embedded wallet node. Mainnet is refused: the
+   * UTEXO Lightning APIs this alpha uses are not available there. */
+  EXPO_PUBLIC_WALLET_NETWORK: z.enum(['regtest', 'testnet', 'signet']).default('regtest'),
   /** How long wdk mode waits for the LSP to provision the USDm channel before
    * continuing without one. */
   EXPO_PUBLIC_CHANNEL_PROVISION_TIMEOUT_MS: intFromEnv(120_000, 5_000, 600_000),

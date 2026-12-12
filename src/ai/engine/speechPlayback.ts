@@ -12,6 +12,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 const speechDirectory = new Directory(Paths.cache, 'speech');
 
 let currentPlayer: AudioPlayer | null = null;
+let previousFile: File | null = null;
 
 export async function playWavBytes(wavBytes: Uint8Array): Promise<void> {
   if (!speechDirectory.exists) {
@@ -23,4 +24,6 @@ export async function playWavBytes(wavBytes: Uint8Array): Promise<void> {
   currentPlayer?.remove();
   currentPlayer = createAudioPlayer(file.uri);
   currentPlayer.play();
+  previousFile?.delete();
+  previousFile = file;
 }

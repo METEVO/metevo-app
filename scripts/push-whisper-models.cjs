@@ -20,10 +20,13 @@ const APP_PACKAGE = 'app.metevo.wallet';
 const DEVICE_DIR = 'files/models/whisper';
 const STAGING_DIR = '/data/local/tmp';
 const adbBinary = process.env.ADB ?? 'adb';
+const adbDeviceArgs = process.env.ANDROID_SERIAL
+  ? ['-s', process.env.ANDROID_SERIAL]
+  : [];
 const sourceDir = path.resolve(process.argv[2] ?? path.join(__dirname, '..', 'models', 'whisper'));
 
 function adb(args, stderr = 'inherit') {
-  return execFileSync(adbBinary, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', stderr] }).trim();
+  return execFileSync(adbBinary, [...adbDeviceArgs, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', stderr] }).trim();
 }
 
 function deviceFileSize(fileName) {
@@ -53,7 +56,7 @@ for (const fileName of models) {
   }
   const staged = `${STAGING_DIR}/${fileName}`;
   console.log(`> ${fileName} (${Math.round(localSize / 1e6)} MB)`);
-  execFileSync(adbBinary, ['push', path.join(sourceDir, fileName), staged], { stdio: 'inherit' });
+  execFileSync(adbBinary, [...adbDeviceArgs, 'push', path.join(sourceDir, fileName), staged], { stdio: 'inherit' });
   try {
     adb(['shell', 'run-as', APP_PACKAGE, 'cp', staged, `${DEVICE_DIR}/${fileName}`]);
   } finally {

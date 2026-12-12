@@ -47,10 +47,19 @@ describe('contact store (node id verification for in-person payments)', () => {
     await expect(isKnownContact('03' + 'a'.repeat(64))).resolves.toBe(false);
   });
 
-  test('corrupted store content degrades to an empty contact list', async () => {
+  test('a damaged contact list is reported and never overwritten', async () => {
     mockStore.set('metevo.contacts.index', 'not-json{');
-    await expect(listContacts()).resolves.toEqual([]);
-    await expect(isKnownContact(PEER)).resolves.toBe(false);
+    await expect(listContacts()).rejects.toThrow('left untouched');
+    await expect(rememberContact('Luca', PEER)).rejects.toThrow('left untouched');
+    expect(mockStore.get('metevo.contacts.index')).toBe('not-json{');
+  });
+
+  test('a lookalike name cannot imitate a saved contact', async () => {
+    const cyrillic = (...codes: number[]) => String.fromCodePoint(...codes);
+    await rememberContact('Alice', PEER);
+    await expect(rememberContact(cyrillic(0x410) + 'lice', '03' + 'b'.repeat(64))).rejects.toThrow('alphabets');
+    await expect(rememberContact(cyrillic(0x410, 0x4cf, 0x456, 0x441, 0x435), '03' + 'b'.repeat(64))).rejects.toThrow('already uses');
+    await expect(rememberContact(cyrillic(0x41c, 0x430, 0x440, 0x438, 0x44f), '03' + 'c'.repeat(64))).resolves.toBeTruthy();
   });
 
   test('a payment can only be addressed to a valid node pubkey', async () => {

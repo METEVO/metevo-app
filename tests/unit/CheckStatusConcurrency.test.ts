@@ -10,6 +10,7 @@ jest.mock('../../src/hooks/useWalletSession', () => ({ useWalletSession: () => (
 }) }));
 jest.mock('../../src/hooks/useTransferWatcher', () => ({ useTransferWatcher: () => ({ watchPayment: mockWatch }) }));
 jest.mock('../../src/services/metevo/paymentJournal', () => ({ recordSettledPayment: (...args: unknown[]) => mockJournal(...args) }));
+jest.mock('../../src/services/metevo/settlementRecorder', () => ({ recordWhenSettled: jest.fn(), startSettlementTracking: jest.fn(async () => ({ settled: Promise.resolve() })) }));
 jest.mock('../../src/services/metevo/contacts', () => ({ findContactByName: jest.fn(), isValidNodePubkey: jest.fn() }));
 jest.mock('../../src/services/metevo/relayClient', () => ({ loadRelayClient: jest.fn() }));
 jest.mock('../../src/services/metevo/tacton', () => ({ playTacton: jest.fn() }));

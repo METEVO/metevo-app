@@ -19,6 +19,9 @@ describe('describeWalletError', () => {
       describeWalletError(errorNamed('WalletConfigError', 'field details with values')),
     ).toBe('The wallet configuration has not been provisioned on this device.');
     expect(
+      describeWalletError(errorNamed('BankUnreachableError', 'Rln(FailedPeerConnection)')),
+    ).toMatch(/^Cannot reach the payment network/);
+    expect(
       describeWalletError(errorNamed('MetevoLspError', 'HTTP 500: raw server body')),
     ).toBe('The METEVO LSP could not be reached. Try again.');
     expect(
@@ -43,7 +46,7 @@ describe('describeWalletError', () => {
       describeWalletError(new RlnUnreachableError('/nodeinfo', 'timed out')),
     ).toBe('Your wallet node could not be reached. Check the connection and try again.');
     expect(describeWalletError(new RlnApiError('/nodeinfo', 403, 'LockedNode'))).toBe(
-      'Your wallet node is locked. Unlock it, then try again.',
+      'Your wallet is locked. Ask the demo operator to run ./regtest.sh unlock, then try again.',
     );
     expect(describeWalletError(new RlnApiError('/sendpayment', 400, 'InsufficientAssets'))).toBe(
       'Your wallet node rejected the request. Try again.',

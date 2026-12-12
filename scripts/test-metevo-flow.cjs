@@ -66,10 +66,10 @@ async function level1() {
     authStatus = e.status;
   }
   if (authStatus === 404) {
-    console.log('   HINWEIS: /metevo/buy existiert auf diesem Host nicht (404).');
-    console.log('   Dieser Host ist die öffentliche UTEXO-LSP-Instanz ohne die Metevo-Routen.');
-    console.log('   Level 1 gilt als bestanden, wenn der Host erreichbar ist und die Route');
-    console.log('   gegen die eigene utexo-lsp-Instanz (metevo-infra) geprüft wird.');
+    console.log('   NOTE: /metevo/buy does not exist on this host (404).');
+    console.log('   This is the public UTEXO LSP instance without the METEVO routes.');
+    console.log('   Level 1 passes if the host is reachable and the route is');
+    console.log('   checked against the local utexo-lsp instance (metevo-infra).');
   } else {
     assert.ok(authStatus === 401 || authStatus === 403, 'wrong bearer token must be rejected with 401/403');
     ok('bearer auth enforced on /metevo/buy');

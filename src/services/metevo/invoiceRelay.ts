@@ -56,6 +56,7 @@ export interface MockInvoiceRelayOptions {
   createInvoice: (params: { recipient: string; amountUsd: number }) => Promise<string>;
 }
 
+// MOCK: the recipient is simulated in process.
 export function createMockInvoiceRelay(options: MockInvoiceRelayOptions): InvoiceRelay {
   interface MockRequest {
     params: { recipient: string; amountUsd: number };

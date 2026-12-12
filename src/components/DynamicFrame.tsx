@@ -14,6 +14,8 @@ interface DynamicFrameProps {
   onSelectIntent?: (intent: IntentId) => void;
   /** The voice pipeline's structured answer; cards validate their own shape. */
   payload?: unknown;
+  /** Tells the home shell whether an incoming request may replace this card. */
+  onInterruptibleChange?: (interruptible: boolean) => void;
 }
 
 /**
@@ -28,6 +30,7 @@ export function DynamicFrame({
   onClearIntent,
   onSelectIntent,
   payload,
+  onInterruptibleChange,
 }: DynamicFrameProps) {
   // Error screens reuse the design's attention card (ERR-01..03): the card
   // reports the failure, the frame paints the panel.
@@ -40,6 +43,7 @@ export function DynamicFrame({
         onClearIntent={onClearIntent}
         onSelectIntent={onSelectIntent}
         payload={payload}
+        onInterruptibleChange={onInterruptibleChange}
       />
     </TaskPanel>
   );

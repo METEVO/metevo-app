@@ -20,7 +20,7 @@ const DEVICE_CONFIG_FIXTURE = {
   bitcoindRpcUsername: 'regtest',
   bitcoindRpcPassword: 'test-only-password',
   rgbIndexerUrl: 'http://127.0.0.1:3000',
-  rgbProxyEndpoint: 'http://127.0.0.1:3001',
+  rgbProxyEndpoint: 'rpc://127.0.0.1:3000/json-rpc',
   nativeLibraryDir: '/data/app/~~test/app.metevo.wallet-test/lib/arm64',
 };
 

@@ -31,6 +31,8 @@ export interface ReviewedPayment {
   /** The contact's node pubkey; null when the payer has no addressable node. */
   payeePubkey: string | null;
   assetAmountBaseUnits: number;
+  /** Unix seconds: an invoice created earlier was not made for this request. */
+  notBeforeSec?: number;
 }
 
 /** The decoded bolt11 fields the payment boundary checks. */
@@ -40,6 +42,8 @@ export interface DecodedInvoiceView {
   payeePubkey: string | null;
   assetId: string | null;
   assetAmount: number | null;
+  /** Creation time, unix seconds. */
+  timestamp?: number | null;
 }
 
 /**
@@ -52,10 +56,12 @@ export function describeInvoiceMismatch(
   decoded: DecodedInvoiceView,
   reviewed: ReviewedPayment,
   expectedAssetId: string | null,
-): 'destination' | 'asset' | 'amount' | null {
+): 'destination' | 'asset' | 'amount' | 'creation time' | null {
   const payee = decoded.payeePubkey?.toLowerCase() ?? null;
   const wanted = reviewed.payeePubkey?.toLowerCase() ?? null;
-  if (payee !== null && wanted !== null && payee !== wanted) {
+  if (wanted !== null && payee !== wanted) {
+    // Fail closed: a reviewed destination that the invoice does not name is
+    // not the payment the user confirmed.
     return 'destination';
   }
   if (expectedAssetId !== null && decoded.assetId !== expectedAssetId) {
@@ -67,7 +73,40 @@ export function describeInvoiceMismatch(
   ) {
     return 'amount';
   }
+  if (
+    reviewed.notBeforeSec !== undefined &&
+    (decoded.timestamp == null || decoded.timestamp < reviewed.notBeforeSec)
+  ) {
+    return 'creation time';
+  }
   return null;
+}
+
+export function assertInvoiceMatchesReview(
+  decoded: DecodedInvoiceView,
+  reviewed: ReviewedPayment,
+  expectedAssetId: string | null,
+): void {
+  const mismatch = describeInvoiceMismatch(decoded, reviewed, expectedAssetId);
+  if (mismatch !== null) {
+    throw new PaymentValidationError(
+      `the invoice ${mismatch} does not match the reviewed payment; nothing was submitted`,
+    );
+  }
+}
+
+/**
+ * A reviewed USDm payment must know which asset it reviews. With a null id
+ * the asset check in describeInvoiceMismatch would be skipped, so fail closed
+ * before the invoice reaches the node.
+ */
+export function requireExpectedAssetId(assetId: string | null): string {
+  if (assetId === null || assetId.trim().length === 0) {
+    throw new PaymentValidationError(
+      'the USDm asset is not known to this wallet; nothing was submitted',
+    );
+  }
+  return assetId;
 }
 
 /**
@@ -142,7 +181,7 @@ export function decodedInvoiceView(value: unknown): DecodedInvoiceView {
   };
   return { paymentHash: text('payment_hash', 'paymentHash'), amountMsat: integer('amt_msat', 'amountMsat'),
     payeePubkey: text('payee_pubkey', 'payeePubkey'), assetId: text('asset_id', 'assetId'),
-    assetAmount: integer('asset_amount', 'assetAmount') };
+    assetAmount: integer('asset_amount', 'assetAmount'), timestamp: integer('timestamp', 'timestamp') };
 }
 
 export function assertRgbReceiveRequest(assetId: string, amount: number): void {

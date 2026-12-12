@@ -138,6 +138,34 @@ afterEach(() => {
 });
 
 describe('bare gateway ipc bridge', () => {
+  test('hands the reviewed payment to the worklet with the invoice', async () => {
+    const gateway = createBareWalletSessionGateway();
+    const expected = { payeePubkey: `02${'a'.repeat(64)}`, assetAmountBaseUnits: 100 };
+
+    const paying = gateway.submitPayment({ invoice: 'lnbcrt1test', expected });
+    await flushMicrotasks();
+
+    const worklet = lastWorklet();
+    for (const line of worklet.written) {
+      const check = JSON.parse(line);
+      emitFromWorklet(worklet, {
+        id: check.id,
+        ok: true,
+        result:
+          check.method === 'decodeInvoice'
+            ? { payeePubkey: expected.payeePubkey, assetId: 'rgb:usdm', assetAmount: 100 }
+            : { usdmAssetId: 'rgb:usdm', nodePubkey: null, btcSpendableSat: 0, balanceUsdmBaseUnits: 0, channelReady: true },
+      });
+    }
+    await flushMicrotasks();
+
+    const request = JSON.parse(worklet.written.at(-1)!);
+    expect(request.method).toBe('submitPayment');
+    expect(request.params).toEqual({ invoice: 'lnbcrt1test', expected });
+    emitFromWorklet(worklet, { id: request.id, ok: true, result: { paymentHash: null } });
+    await paying;
+  });
+
   test('asks the worklet to take over only through takeOverWallet', async () => {
     const gateway = createBareWalletSessionGateway();
 
@@ -258,6 +286,56 @@ describe('bare gateway ipc bridge', () => {
    expect(request).toMatchObject({ method: 'createRgbReceiveInvoice', params: { assetId: 'rgb:asset', amountBaseUnits: 100000000 } });
    emitFromWorklet(worklet, { id: request.id, ok: true, result: { invoice: 'rgb:invoice', recipientId: 'utxob:recipient' } });
    await expect(receiving).resolves.toEqual({ invoice: 'rgb:invoice', recipientId: 'utxob:recipient' });
+ });
+
+ test('refuses a relay invoice that does not match the reviewed payment', async () => {
+   const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
+   const gateway = createBareWalletSessionGateway();
+   const submitted = gateway.submitPayment({
+     invoice: 'lnbcrt1reviewed',
+     expected: { payeePubkey: `02${'ab'.repeat(32)}`, assetAmountBaseUnits: 500_000_000 },
+   });
+   await flushMicrotasks();
+   const worklet = lastWorklet();
+   const requests = worklet.written.map((line) => JSON.parse(line));
+   expect(requests.map((request) => request.method).sort()).toEqual(['decodeInvoice', 'readStatus']);
+   for (const request of requests) {
+     emitFromWorklet(worklet, {
+       id: request.id,
+       ok: true,
+       result:
+         request.method === 'decodeInvoice'
+           ? {
+               payeePubkey: `02${'ab'.repeat(32)}`,
+               assetId: 'rgb:usdm',
+               assetAmount: 900_000_000,
+             }
+           : { usdmAssetId: 'rgb:usdm', nodePubkey: null, btcSpendableSat: 0, balanceUsdmBaseUnits: 0, channelReady: true },
+     });
+   }
+   await expect(submitted).rejects.toBeInstanceOf(PaymentValidationError);
+ });
+
+ test('refuses a reviewed payment when the wallet USDm asset is unknown', async () => {
+   const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
+   const gateway = createBareWalletSessionGateway();
+   const submitted = gateway.submitPayment({
+     invoice: 'lnbcrt1reviewed',
+     expected: { payeePubkey: `02${'ab'.repeat(32)}`, assetAmountBaseUnits: 500_000_000 },
+   });
+   await flushMicrotasks();
+   const worklet = lastWorklet();
+   for (const request of worklet.written.map((line) => JSON.parse(line))) {
+     emitFromWorklet(worklet, {
+       id: request.id,
+       ok: true,
+       result:
+         request.method === 'decodeInvoice'
+           ? { payeePubkey: `02${'ab'.repeat(32)}`, assetId: 'rgb:usdm', assetAmount: 500_000_000 }
+           : { usdmAssetId: null, nodePubkey: null, btcSpendableSat: 0, balanceUsdmBaseUnits: null, channelReady: true },
+     });
+   }
+   await expect(submitted).rejects.toBeInstanceOf(PaymentValidationError);
  });
 
  test('preserves PaymentValidationError and node rejection errorName across IPC', async () => {

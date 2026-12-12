@@ -86,6 +86,12 @@ const TTS_PLUGIN_BUNDLED = false;
 const BUSY_MARKER_TEXT = 'booting';
 const BOOT_MARKER_FILE = 'qvac-boot-marker';
 const DOWNLOAD_SUFFIX = '.part';
+/** User-facing names: never show the engine's stt/llm/tts jargon. */
+const MODEL_LABEL: Record<VoiceModelKind, string> = {
+  stt: 'speech',
+  llm: 'language',
+  tts: 'voice',
+};
 
 class QvacRuntime {
   private statuses: Record<VoiceModelKind, ModelState> = {
@@ -156,6 +162,14 @@ class QvacRuntime {
     }
   }
 
+  /** Frees the models when nothing is loading: the app left the screen. */
+  async unloadIfIdle(): Promise<void> {
+    if (this.inflight.size > 0) {
+      return;
+    }
+    await this.unloadAll();
+  }
+
   async unloadAll(): Promise<void> {
     await Promise.allSettled([
       this.unload('stt'),
@@ -181,7 +195,7 @@ class QvacRuntime {
     if (totalRamGb > 0 && totalRamGb < spec.minRamGb) {
       this.setError(
         kind,
-        `This phone has about ${totalRamGb.toFixed(1)} GB of RAM; the ${kind} model needs at least ${spec.minRamGb} GB.`,
+        `This phone has about ${totalRamGb.toFixed(1)} GB of RAM; the ${MODEL_LABEL[kind]} model needs at least ${spec.minRamGb} GB.`,
       );
       return;
     }
@@ -213,13 +227,15 @@ class QvacRuntime {
     if (path === null && whisperSource?.kind !== 'registry') {
       this.setError(
         kind,
-        `The ${kind} model is not on this phone yet. Push ${spec.fileName} into the app's models/${spec.folder}/ folder.`,
+        `The ${MODEL_LABEL[kind]} model is not on this phone yet. Push ${spec.fileName} into the app's models/${spec.folder}/ folder.`,
       );
       return;
     }
 
     this.statuses[kind] = 'loading';
-    this.statusMessage = `Loading the ${kind} model…`;
+    this.statusMessage = this.crashedLastBoot
+      ? 'The voice engine crashed on the last attempt; retrying now.'
+      : `Loading the ${MODEL_LABEL[kind]} model…`;
     this.publish();
     try {
       if (kind === 'stt') {
@@ -306,7 +322,7 @@ class QvacRuntime {
     }
 
     this.statuses[kind] = 'downloading';
-    this.statusMessage = `Downloading the ${kind} model 0%…`;
+    this.statusMessage = `Downloading the ${MODEL_LABEL[kind]} model 0%…`;
     this.publish();
     try {
       // The downloader writes into an existing folder only; on a fresh
@@ -323,7 +339,7 @@ class QvacRuntime {
           );
           if (percent !== lastReportedPercent) {
             lastReportedPercent = percent;
-            this.statusMessage = `Downloading the ${kind} model ${percent}%…`;
+            this.statusMessage = `Downloading the ${MODEL_LABEL[kind]} model ${percent}%…`;
             this.publish();
           }
         },
@@ -363,6 +379,9 @@ class QvacRuntime {
     this.errors[kind] = message;
     this.statuses[kind] = 'error';
     this.statusMessage = null;
+    // A handled JS failure is not a native crash: clear the marker so the
+    // next boot does not report a crash that did not happen.
+    void this.clearBootMarker();
     this.publish();
     // The cause chain carries the host's own failure (e.g. why an addon
     // refused to load); walk it so the diagnostics are not lost.

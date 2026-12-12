@@ -21,13 +21,15 @@ export function describeWalletError(cause: unknown): string {
       return 'This wallet is marked as open on another phone. This also happens when the app was closed unexpectedly.';
     case 'WalletVssUnreachableError':
       return 'Could not reach the backup server to verify your wallet state. For your safety, the app did not connect to the bank.';
+    case 'BankUnreachableError':
+      return 'Cannot reach the payment network. Check the connection and try again in a moment.';
     case 'MetevoLspError':
       return 'The METEVO LSP could not be reached. Try again.';
     case 'RlnUnreachableError':
       return 'Your wallet node could not be reached. Check the connection and try again.';
     case 'RlnApiError':
       return (cause as { errorName?: string }).errorName === 'LockedNode'
-        ? 'Your wallet node is locked. Unlock it, then try again.'
+        ? 'Your wallet is locked. Ask the demo operator to run ./regtest.sh unlock, then try again.'
         : 'Your wallet node rejected the request. Try again.';
     default:
       return 'Something went wrong. Try again.';

@@ -49,6 +49,11 @@ export async function awaitInvoiceSettlement(
   throw new Error(`payment ${paymentHash} did not settle within ${timeoutMs}ms`);
 }
 
+/**
+ * E2E/demo helper (scripts/test-metevo-flow.cjs). The durable, retry-safe
+ * purchase flow used by the app is src/services/swap/usdmPurchase.ts; this
+ * helper has no persisted order, so do not call it from the app.
+ */
 export async function fundMetevoWallet(
   wallet: MetevoWallet,
   lsp: MetevoLspClient,
@@ -90,6 +95,13 @@ export async function fundMetevoWallet(
     throw new Error(
       `claim reached status ${claimed.status}${claimed.reason ? `: ${claimed.reason}` : ''}`,
     );
+  }
+  if (
+    claimed.paymentHash.toLowerCase() !== quote.paymentHash.toLowerCase() ||
+    claimed.assetId !== quote.assetId ||
+    claimed.assetAmount !== quote.assetAmount
+  ) {
+    throw new Error('the LSP claim does not match the quoted purchase');
   }
   return { quote, claimed, invoiceKind: receive.kind };
 }

@@ -62,9 +62,18 @@ rln() {
   local args=(-sS -m 60 -X "$method" -w '\n%{http_code}')
   [ -n "$body" ] && args+=(-H 'Content-Type: application/json' -d "$body")
   local response status
-  response=$(curl "${args[@]}" "$(node_url "$node")$path")
+  if ! response=$(curl "${args[@]}" "$(node_url "$node")$path"); then
+    echo "cannot reach $node at $(node_url "$node")" >&2
+    return 1
+  fi
   status=${response##*$'\n'}
   response=${response%$'\n'*}
+  # A refused connection leaves no HTTP status; fail instead of reporting
+  # success with an empty body.
+  [[ "$status" =~ ^[0-9]+$ ]] || {
+    echo "$node returned no HTTP status" >&2
+    return 1
+  }
   if [ "$status" -ge 400 ]; then
     echo "$response"
     return 1
@@ -97,7 +106,10 @@ init_node() {
   local node=$1 response
   if response=$(rln "$node" POST /init "$(jq -nc --arg p "$RLN_NODE_PASSWORD" '{password: $p}')"); then
     mkdir -p "$SECRETS_DIR" && chmod 700 "$SECRETS_DIR"
-    (umask 077 && jq -r '.mnemonic' <<<"$response" >"$SECRETS_DIR/$node.mnemonic")
+    local mnemonic
+    mnemonic=$(jq -r '.mnemonic // empty' <<<"$response")
+    [ -n "$mnemonic" ] || die "$node /init returned no mnemonic"
+    (umask 077 && printf '%s\n' "$mnemonic" >"$SECRETS_DIR/$node.mnemonic")
     log "$node initialized (mnemonic saved to infra/regtest/$SECRETS_DIR/$node.mnemonic)"
   elif [[ "$(jq -r '.name' <<<"$response")" =~ ^(AlreadyInitialized|UnlockedNode)$ ]]; then
     log "$node already initialized"
@@ -128,6 +140,7 @@ unlock_node() {
   fi
 }
 
+# MOCK: regtest only. Coins are mined and sent by script to fund the nodes.
 fund_node() {
   local node=$1 address spendable
   spendable=$(rln "$node" POST /btcbalance '{"skip_sync":false}' | jq -r '.vanilla.spendable')
@@ -316,7 +329,7 @@ cmd_lsp() {
   ensure_env_file
   local image=${LSP_IMAGE:-utexo-lsp:latest} attempt
   docker rm -f "$LSP_CONTAINER" >/dev/null 2>&1 || true
-  docker run -d --name "$LSP_CONTAINER" --network "$LSP_NETWORK" -p 8080:8080 \
+  docker run -d --name "$LSP_CONTAINER" --network "$LSP_NETWORK" -p 127.0.0.1:8080:8080 \
     -e SERVER_ADDR=:8080 \
     -e DATABASE_DRIVER=sqlite \
     -e DATABASE_URL=/data/relay.db \

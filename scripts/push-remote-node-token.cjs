@@ -14,6 +14,9 @@ const { execFileSync } = require('child_process');
 const APP_PACKAGE = 'app.metevo.wallet';
 const DEVICE_FILE = 'files/metevo-remote-node.json';
 const adbBinary = process.env.ADB ?? 'adb';
+const adbDeviceArgs = process.env.ANDROID_SERIAL
+  ? ['-s', process.env.ANDROID_SERIAL]
+  : [];
 
 const bearerToken = (process.env.RLN_NODE_BEARER_TOKEN ?? '').trim();
 if (bearerToken.length === 0) {
@@ -21,8 +24,8 @@ if (bearerToken.length === 0) {
   process.exit(1);
 }
 
-execFileSync(adbBinary, ['shell', 'run-as', APP_PACKAGE, 'mkdir', '-p', 'files'], { stdio: 'inherit' });
-execFileSync(adbBinary, ['shell', 'run-as', APP_PACKAGE, 'sh', '-c', `'umask 077; cat > ${DEVICE_FILE}'`], {
+execFileSync(adbBinary, [...adbDeviceArgs, 'shell', 'run-as', APP_PACKAGE, 'mkdir', '-p', 'files'], { stdio: 'inherit' });
+execFileSync(adbBinary, [...adbDeviceArgs, 'shell', 'run-as', APP_PACKAGE, 'sh', '-c', `'umask 077; cat > ${DEVICE_FILE}'`], {
   input: JSON.stringify({ bearerToken }),
   stdio: ['pipe', 'inherit', 'inherit'],
 });

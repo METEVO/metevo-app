@@ -18,7 +18,7 @@ const DEVICE_CONFIG_FIXTURE = {
   bitcoindRpcUsername: 'regtest',
   bitcoindRpcPassword: 'test-only-password',
   rgbIndexerUrl: 'http://127.0.0.1:3000',
-  rgbProxyEndpoint: 'http://127.0.0.1:3001',
+  rgbProxyEndpoint: 'rpc://127.0.0.1:3000/json-rpc',
   nativeLibraryDir: '/data/app/~~test/app.metevo.wallet-test/lib/arm64',
 };
 
@@ -238,17 +238,18 @@ describe('createUsdmLightningInvoice', () => {
     });
   });
 
-  test('omits amountMsat when no RGB asset is specified', async () => {
+  test('rejects a receive invoice when no RGB asset is known', async () => {
     const { createUsdmLightningInvoice } = jest.requireActual(
       '../../src/services/metevo/wallet',
     ) as typeof import('../../src/services/metevo/wallet');
     const account = {
       getNodeInfo: jest.fn(),
-      createLightningInvoice: jest.fn().mockResolvedValue({ invoice: 'lnbcrt1pnoasset' }),
+      createLightningInvoice: jest.fn(),
     };
 
-    await createUsdmLightningInvoice(account as never, null, null);
-    expect(account.getNodeInfo).not.toHaveBeenCalled();
-    expect(account.createLightningInvoice).toHaveBeenCalledWith({ expirySec: 3600 });
+    await expect(createUsdmLightningInvoice(account as never, null, null)).rejects.toThrow(
+      'the USDm asset is not known to this wallet',
+    );
+    expect(account.createLightningInvoice).not.toHaveBeenCalled();
   });
 });

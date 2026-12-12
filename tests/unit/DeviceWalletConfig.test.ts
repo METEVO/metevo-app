@@ -17,7 +17,7 @@ const VALID_CONFIG = {
   bitcoindRpcUsername: 'regtest',
   bitcoindRpcPassword: 'test-only-password',
   rgbIndexerUrl: '127.0.0.1:50001',
-  rgbProxyEndpoint: 'http://127.0.0.1:3001',
+  rgbProxyEndpoint: 'rpc://127.0.0.1:3000/json-rpc',
   nativeLibraryDir: '/data/app/~~test/app.metevo.wallet-test/lib/arm64',
 };
 
@@ -79,5 +79,14 @@ describe('loadDeviceWalletConfig', () => {
     expect(message).toContain('lspApiUrl');
     expect(message).toContain('unexpectedKey');
     expect(message).not.toContain('super-secret-regtest-token-value');
+  });
+
+  test('rejects an RGB proxy endpoint that is not an RGB transport URL', async () => {
+    mockFileContent = JSON.stringify({
+      ...VALID_CONFIG,
+      rgbProxyEndpoint: 'http://127.0.0.1:3001',
+    });
+
+    await expect(loadDeviceWalletConfig()).rejects.toThrow('rpc:// or rpcs://');
   });
 });

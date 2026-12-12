@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { RuntimeSnapshot, voiceRuntime } from '../ai/qvacRuntime';
 import { transcribeAudio } from '../ai/whisper';
@@ -131,6 +132,19 @@ export function useVoiceAssistant(
   };
   portsRef.current = ports;
   orchestratorRef.current.attachPorts(ports);
+
+  // The voice models take up to 2 GB; holding them in the background makes
+  // Android kill the whole app, wallet node included.
+  const phaseRef = useRef(snapshot.phase);
+  phaseRef.current = snapshot.phase;
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background' && phaseRef.current === 'idle') {
+        void voiceRuntime.unloadIfIdle();
+      }
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     const offVoice = orchestratorRef.current?.subscribe(setSnapshot);

@@ -63,6 +63,40 @@ If the request does not match any intent, return UNKNOWN.
 `.trim();
 
 let modelId: string | null = null;
+let loading: Promise<string> | null = null;
+
+/**
+ * The QVAC worker outlives a JS reload and model ids are derived from source
+ * and config: a reloaded app can be told the model is already registered.
+ */
+const ALREADY_REGISTERED = /Model with ID "([0-9a-f]+)" is already registered/;
+
+/** Single-flight load: overlapping turns share one loadModel call. */
+function loadOnce(load: () => Promise<string>): Promise<string> {
+  if (modelId !== null) {
+    return Promise.resolve(modelId);
+  }
+  loading ??= load()
+    .catch((cause) => {
+      const registered = cause instanceof Error ? ALREADY_REGISTERED.exec(cause.message)?.[1] : undefined;
+      if (registered === undefined) {
+        throw cause;
+      }
+      return registered;
+    })
+    .then((loaded) => {
+      modelId = loaded;
+      return loaded;
+    })
+    .finally(() => {
+      loading = null;
+    });
+  return loading;
+}
+
+/** The Vulkan backend crashes while loading Qwen on some phones (Doogee T40
+ * Pro, null pointer in libqvac-ggml-vulkan); a 0.6B model runs fine on the CPU. */
+const CPU_ONLY = { device: 'cpu', gpu_layers: 0 } as const;
 
 /**
  * The Qwen weights load from a sideloaded local file when one is
@@ -81,34 +115,42 @@ export async function initializeQwen(
   const localPath = localFile ? localModelPath('qwen', localFile) : null;
   if (localPath !== null) {
     console.log('[metevo] qwen loads from the sideloaded file:', localFile);
-    modelId = await loadModel({
-      modelSrc: localPath,
-      modelType: 'llamacpp-completion',
-    });
+    await loadOnce(() =>
+      loadModel({
+        modelSrc: localPath,
+        modelType: 'llamacpp-completion',
+        modelConfig: CPU_ONLY,
+      }),
+    );
     return;
   }
 
-  modelId = await loadModel({
-    modelSrc: QWEN3_600M_INST_Q4,
-    onProgress,
-  });
+  await loadOnce(() =>
+    loadModel({
+      modelSrc: QWEN3_600M_INST_Q4,
+      modelConfig: CPU_ONLY,
+      onProgress,
+    }),
+  );
 }
 
 /** Loads Qwen from an explicit local model file (sideloaded or downloaded
  * by the runtime). The runtime owns the model's lifecycle state. */
 export async function loadQwenModel(modelSrc: string): Promise<string> {
-  if (modelId !== null) {
-    return modelId;
-  }
-  modelId = await loadModel({
-    modelSrc,
-    modelType: 'llamacpp-completion',
-  });
-  return modelId;
+  return loadOnce(() =>
+    loadModel({
+      modelSrc,
+      modelType: 'llamacpp-completion',
+      modelConfig: CPU_ONLY,
+    }),
+  );
 }
 
 /** Frees the loaded Qwen weights (memory-pressure support). */
 export async function releaseQwenModel(): Promise<void> {
+  if (loading !== null) {
+    await loading.catch(() => undefined);
+  }
   if (modelId === null) {
     return;
   }

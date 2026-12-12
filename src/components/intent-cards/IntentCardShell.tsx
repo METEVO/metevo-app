@@ -13,7 +13,7 @@ interface IntentCardShellProps {
 }
 
 /**
- * Shared shell for placeholder intent cards: intent name + TODO message.
+ * Shared shell for placeholder intent cards: intent name + message.
  * The task panel already draws the card frame, so this adds content only.
  */
 export function IntentCardShell({ title, message }: IntentCardShellProps) {

@@ -48,7 +48,11 @@ const deviceConfigSchema = z
     /** Esplora/Electrs indexer as host:port - the utexo harness format
      * carries no URL scheme (e.g. "127.0.0.1:50001"). */
     rgbIndexerUrl: z.string().min(1),
-    rgbProxyEndpoint: z.string().url(),
+    /** RGB transport endpoint: rpc:// for a local proxy, rpcs:// behind TLS. */
+    rgbProxyEndpoint: z
+      .string()
+      .url()
+      .refine((value) => /^rpcs?:\/\//.test(value), 'must be rpc:// or rpcs://'),
     /** Absolute path of the APK's native library directory (legacy debug
      * provisioning field; kept optional for backward compatibility). */
     nativeLibraryDir: z.string().min(1).optional(),
@@ -108,7 +112,21 @@ export async function loadDeviceWalletConfig(): Promise<DeviceWalletConfig> {
     );
   }
   assertNoDevOverridesOutsideRegtestDev(parsed.data);
+  assertTlsOutsideDev(parsed.data);
   return parsed.data;
+}
+
+/** The LSP bearer token must not travel in cleartext outside dev. */
+function assertTlsOutsideDev(config: DeviceWalletConfig): void {
+  if (ENV.EXPO_PUBLIC_METEVO_ENV !== 'prod') {
+    return;
+  }
+  if (!config.lspApiUrl.startsWith('https://')) {
+    throw new WalletConfigError('lspApiUrl must use https:// when EXPO_PUBLIC_METEVO_ENV=prod');
+  }
+  if (!config.rgbProxyEndpoint.startsWith('rpcs://')) {
+    throw new WalletConfigError('rgbProxyEndpoint must use rpcs:// when EXPO_PUBLIC_METEVO_ENV=prod');
+  }
 }
 
 function assertNoDevOverridesOutsideRegtestDev(config: DeviceWalletConfig): void {

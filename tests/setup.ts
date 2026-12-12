@@ -40,6 +40,7 @@ jest.mock(
         start: (entry: string, source: string) => {
           instance.started = { entry, source };
         },
+        terminate: jest.fn(),
       };
       instances.push(instance);
       return instance;

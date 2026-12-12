@@ -89,7 +89,9 @@ export function InvoiceInboxProvider({
           return;
         }
         const sender =
-          next.senderPubkey === null ? null : await findContactByPubkey(next.senderPubkey);
+          next.senderPubkey === null
+            ? null
+            : await findContactByPubkey(next.senderPubkey).catch(() => null);
         if (cancelled) {
           return;
         }

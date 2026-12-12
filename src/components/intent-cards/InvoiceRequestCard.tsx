@@ -3,13 +3,12 @@ import { Text, View } from 'react-native';
 
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
 import SuccessVoice from '../../assets/voice_success_dark.svg';
-import { ENV } from '../../config/env';
 import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useBackAction } from '../../hooks/useBackAction';
 import { relayErrorMessage, useInvoiceInbox } from '../../hooks/useInvoiceInbox';
 import { useTransferWatcher } from '../../hooks/useTransferWatcher';
 import { useWalletSession } from '../../hooks/useWalletSession';
-import { recordSettledPayment } from '../../services/metevo/paymentJournal';
+import { recordWhenSettled } from '../../services/metevo/settlementRecorder';
 import { playTacton } from '../../services/metevo/tacton';
 import { speakAnnouncement } from '../../services/spokenInteraction';
 import { safeWatchPayment } from '../../utils/homePanel';
@@ -75,7 +74,7 @@ export function InvoiceRequestCard({
 }) {
   const styles = useThemedStyles(makeStyles);
   const inbox = useInvoiceInbox();
-  const { createUsdmInvoice, wallet } = useWalletSession();
+  const { checkPayment, createUsdmInvoice, wallet } = useWalletSession();
   const { watchPayment, stopWatching } = useTransferWatcher();
   const request = parsePayload(payload);
   const requestId = request?.requestId ?? null;
@@ -146,27 +145,24 @@ export function InvoiceRequestCard({
     const paymentHash = created.paymentHash;
     if (paymentHash !== null) {
       const watchedRequestId = request.requestId;
-      const watchedAmount = request.amountUsd;
-      const watchedSender = request.senderName;
-      const walletKey = wallet?.nodePubkey ?? 'unavailable';
-      void safeWatchPayment(() => watchPayment(paymentHash)).then((result) => {
-        if (result.status !== 'settled') {
-          return;
-        }
-        void recordSettledPayment({
-          paymentKey: `${ENV.EXPO_PUBLIC_WALLET_MODE}:${walletKey}:received:${paymentHash.toLowerCase()}`,
+      void recordWhenSettled({
+        paymentHash,
+        walletKey: wallet?.nodePubkey ?? 'unavailable',
+        check: checkPayment,
+        entry: {
           direction: 'received',
-          amountUsdm: watchedAmount,
-          counterparty: watchedSender,
+          amountUsdm: request.amountUsd,
+          counterparty: request.senderName,
           channel: 'remote',
-          demo: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock',
-        });
-        if (activeRequestIdRef.current === watchedRequestId) {
+        },
+      });
+      void safeWatchPayment(() => watchPayment(paymentHash)).then((result) => {
+        if (result.status === 'settled' && activeRequestIdRef.current === watchedRequestId) {
           setReceived(true);
         }
       });
     }
-  }, [createUsdmInvoice, inbox, request, wallet?.nodePubkey, watchPayment]);
+  }, [checkPayment, createUsdmInvoice, inbox, request, wallet?.nodePubkey, watchPayment]);
 
   const decline = useCallback(async () => {
     setNote(null);

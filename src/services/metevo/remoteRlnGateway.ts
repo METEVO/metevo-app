@@ -4,7 +4,8 @@ import {
   PaymentValidationError,
   assertPayableInvoice,
   assertRgbReceiveRequest,
-  describeInvoiceMismatch,
+  assertInvoiceMatchesReview,
+  requireExpectedAssetId,
   getPaymentStatus,
 } from './paymentGuard';
 import { loadRemoteNodeBearerToken } from './remoteNodeCredentials';
@@ -155,12 +156,11 @@ export function createRemoteRlnWalletSessionGateway(
         // The invoice may come from the relay, so the node pays only what
         // the user reviewed: same payee, same USDm asset, same amount.
         const decoded = await node.decodeLnInvoice(proposal.invoice);
-        const mismatch = describeInvoiceMismatch(decoded, proposal.expected, usdmAssetId);
-        if (mismatch !== null) {
-          throw new PaymentValidationError(
-            `the invoice ${mismatch} does not match the reviewed payment; nothing was submitted`,
-          );
-        }
+        assertInvoiceMatchesReview(
+          decoded,
+          proposal.expected,
+          requireExpectedAssetId(usdmAssetId),
+        );
       }
       const sent = await node.sendPayment(proposal.invoice);
       return { paymentHash: sent.paymentHash };
@@ -187,6 +187,7 @@ export function createRemoteRlnWalletSessionGateway(
         payeePubkey: decoded.payeePubkey,
         assetId: decoded.assetId,
         assetAmount: decoded.assetAmount,
+        timestamp: decoded.timestamp,
       };
     },
 

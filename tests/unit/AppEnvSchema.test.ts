@@ -48,6 +48,11 @@ describe('wallet env validation', () => {
     expect(issuesFor({ EXPO_PUBLIC_RLN_PEER_URI: 'not-a-peer' })).toHaveLength(1);
   });
 
+  test('mainnet is refused for the alpha', () => {
+    expect(appEnvSchema.safeParse({ EXPO_PUBLIC_WALLET_NETWORK: 'mainnet' }).success).toBe(false);
+    expect(appEnvSchema.safeParse({ EXPO_PUBLIC_WALLET_NETWORK: 'regtest' }).success).toBe(true);
+  });
+
   test('wasm mode is no longer accepted', () => {
     const parsed = appEnvSchema.safeParse({ EXPO_PUBLIC_WALLET_MODE: 'wasm' });
     expect(parsed.success).toBe(false);

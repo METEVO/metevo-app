@@ -9,10 +9,12 @@ import {
   getPaymentStatus,
   MetevoPaymentStatus,
   PaymentValidationError,
+  assertInvoiceMatchesReview,
 } from './paymentGuard';
 import { TransferInfo } from './transferWatcher';
 
 export {
+  assertInvoiceMatchesReview,
   assertPayableInvoice,
   assertRgbReceiveRequest,
   decodedInvoiceView,
@@ -51,6 +53,8 @@ export interface MetevoWalletStatus {
   btcSpendableSat: number;
   usdmBaseUnits: number | null;
   usdmChannelReady: boolean;
+  /** A USDm channel exists even when its peer is unreachable right now. */
+  usdmChannelOpen: boolean;
   unlocked: boolean;
 }
 
@@ -78,6 +82,8 @@ export async function createMetevoWallet(
 
   const account = await manager.getAccount(0);
 
+  // A schemeless host:port is treated as Esplora. For an Electrum indexer give
+  // an explicit tcp:// or ssl:// URL, which also selects BlockSync.
   const resolvedIndexerUrl = config.indexerUrl.includes('://')
     ? config.indexerUrl
     : `http://${config.indexerUrl}`;
@@ -146,6 +152,7 @@ export async function getMetevoWalletStatus(
 
   let usdmBaseUnits: number | null = null;
   let usdmChannelReady = false;
+  let usdmChannelOpen = false;
   if (effectiveAssetId) {
     let onChain = 0;
     try {
@@ -170,6 +177,9 @@ export async function getMetevoWalletStatus(
       (c: any) => c?.peer_pubkey && (c.is_usable ?? c.ready) === true &&
         (c.asset_id ?? null) === effectiveAssetId,
     );
+    usdmChannelOpen = list.some(
+      (c: any) => (c?.asset_id ?? null) === effectiveAssetId && c?.status !== 'Closing',
+    );
   }
 
   return {
@@ -177,6 +187,7 @@ export async function getMetevoWalletStatus(
     btcSpendableSat: Number(balance?.vanilla?.spendable ?? 0),
     usdmBaseUnits,
     usdmChannelReady,
+    usdmChannelOpen,
     unlocked: true,
   };
 }
@@ -295,19 +306,20 @@ export async function createUsdmLightningInvoice(
   usdmAssetId: string | null,
   amountBaseUnits: number | null,
 ): Promise<{ invoice: string; paymentHash: string | null }> {
-  let amountMsat: number | undefined;
-  if (usdmAssetId !== null) {
-    const info =
-      typeof account.getNodeInfo === 'function'
-        ? ((await account.getNodeInfo()) as Record<string, unknown> | null | undefined)
-        : undefined;
-    const rawMin = Number(info?.rgb_htlc_min_msat ?? info?.rgbHtlcMinMsat);
-    amountMsat = Number.isFinite(rawMin) && rawMin >= 1000 ? rawMin : DEFAULT_RGB_HTLC_MIN_MSAT;
+  if (usdmAssetId === null) {
+    throw new Error('the USDm asset is not known to this wallet');
   }
+  const info =
+    typeof account.getNodeInfo === 'function'
+      ? ((await account.getNodeInfo()) as Record<string, unknown> | null | undefined)
+      : undefined;
+  const rawMin = Number(info?.rgb_htlc_min_msat ?? info?.rgbHtlcMinMsat);
+  const amountMsat =
+    Number.isFinite(rawMin) && rawMin >= 1000 ? rawMin : DEFAULT_RGB_HTLC_MIN_MSAT;
   const response = (await account.createLightningInvoice({
-    ...(amountMsat !== undefined ? { amountMsat } : {}),
+    amountMsat,
     expirySec: 3600,
-    ...(usdmAssetId !== null ? { assetId: usdmAssetId } : {}),
+    assetId: usdmAssetId,
     ...(amountBaseUnits !== null ? { assetAmount: amountBaseUnits } : {}),
   })) as Record<string, unknown>;
   const invoice = String(response?.invoice ?? '');

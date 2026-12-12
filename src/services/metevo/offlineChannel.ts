@@ -8,6 +8,9 @@
  * signed HTLC state updates then flow INSIDE that encrypted peer session.
  * This module never serializes commitment/HTLC messages itself; it wires
  * the node's own machinery to the direct link.
+ *
+ * TODO (Alpha Mock): no receiver sends the direct-route hint yet, so every
+ * in-person payment is routed through the LSP and the payee is not verified.
  */
 
 export type PaymentRoute = 'direct' | 'lsp';
