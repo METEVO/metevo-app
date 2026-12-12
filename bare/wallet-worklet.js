@@ -22,6 +22,7 @@ import {
   assertPayableInvoice,
   assertRgbReceiveRequest,
   decodedInvoiceView,
+  requireExpectedAssetId,
   createUsdmReceiveInvoice,
   createMetevoWallet,
   createUsdmLightningInvoice,
@@ -612,7 +613,7 @@ async function submitPayment({ invoice, expected }) {
     assertInvoiceMatchesReview(
       decodedInvoiceView(await account.decodeInvoice(invoice)),
       expected,
-      usdmAssetId,
+      requireExpectedAssetId(usdmAssetId),
     )
   }
   const response = await account.sendPayment({ invoice })

@@ -1,6 +1,7 @@
 import {
   PaymentValidationError,
   assertInvoiceMatchesReview,
+  requireExpectedAssetId,
 } from '../../src/services/metevo/paymentGuard';
 
 const PAYEE = `02${'a'.repeat(64)}`;
@@ -31,4 +32,10 @@ test('refuses an invoice created before the request', () => {
   expect(() => assertInvoiceMatchesReview({ ...INVOICE, timestamp: 999 }, reviewed, 'rgb:usdm')).toThrow('creation time');
   expect(() => assertInvoiceMatchesReview({ ...INVOICE, timestamp: null }, reviewed, 'rgb:usdm')).toThrow('creation time');
   expect(() => assertInvoiceMatchesReview({ ...INVOICE, timestamp: 1_000 }, reviewed, 'rgb:usdm')).not.toThrow();
+});
+
+test('needs a known USDm asset id for a reviewed payment', () => {
+  expect(() => requireExpectedAssetId(null)).toThrow('USDm asset is not known');
+  expect(() => requireExpectedAssetId('  ')).toThrow('USDm asset is not known');
+  expect(requireExpectedAssetId('rgb:usdm')).toBe('rgb:usdm');
 });

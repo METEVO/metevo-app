@@ -5,6 +5,7 @@ import {
   assertPayableInvoice,
   assertRgbReceiveRequest,
   assertInvoiceMatchesReview,
+  requireExpectedAssetId,
   getPaymentStatus,
 } from './paymentGuard';
 import { loadRemoteNodeBearerToken } from './remoteNodeCredentials';
@@ -155,7 +156,11 @@ export function createRemoteRlnWalletSessionGateway(
         // The invoice may come from the relay, so the node pays only what
         // the user reviewed: same payee, same USDm asset, same amount.
         const decoded = await node.decodeLnInvoice(proposal.invoice);
-        assertInvoiceMatchesReview(decoded, proposal.expected, usdmAssetId);
+        assertInvoiceMatchesReview(
+          decoded,
+          proposal.expected,
+          requireExpectedAssetId(usdmAssetId),
+        );
       }
       const sent = await node.sendPayment(proposal.invoice);
       return { paymentHash: sent.paymentHash };

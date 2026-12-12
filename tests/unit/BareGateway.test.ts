@@ -316,6 +316,28 @@ describe('bare gateway ipc bridge', () => {
    await expect(submitted).rejects.toBeInstanceOf(PaymentValidationError);
  });
 
+ test('refuses a reviewed payment when the wallet USDm asset is unknown', async () => {
+   const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
+   const gateway = createBareWalletSessionGateway();
+   const submitted = gateway.submitPayment({
+     invoice: 'lnbcrt1reviewed',
+     expected: { payeePubkey: `02${'ab'.repeat(32)}`, assetAmountBaseUnits: 500_000_000 },
+   });
+   await flushMicrotasks();
+   const worklet = lastWorklet();
+   for (const request of worklet.written.map((line) => JSON.parse(line))) {
+     emitFromWorklet(worklet, {
+       id: request.id,
+       ok: true,
+       result:
+         request.method === 'decodeInvoice'
+           ? { payeePubkey: `02${'ab'.repeat(32)}`, assetId: 'rgb:usdm', assetAmount: 500_000_000 }
+           : { usdmAssetId: null, nodePubkey: null, btcSpendableSat: 0, balanceUsdmBaseUnits: null, channelReady: true },
+     });
+   }
+   await expect(submitted).rejects.toBeInstanceOf(PaymentValidationError);
+ });
+
  test('preserves PaymentValidationError and node rejection errorName across IPC', async () => {
    const { PaymentValidationError } = await import('../../src/services/metevo/paymentGuard');
    const gateway = createBareWalletSessionGateway();

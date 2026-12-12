@@ -31,14 +31,10 @@ crash documented before, but a different trigger).
 
 1. **Addon loading (`CANNOT_LOAD: Cannot load addon 'linked:...'`)** — the
    worklet runtime resolves `linked:` addon specs only against the registry
-   compiled into its prebuilt `libbare-kit.so`; the bundle referenced addon
-   builds the registry does not know. Fix: the QVAC bundle step rewrites every
-   `linked:` addon reference of the worker bundle (both plain entries and the
-   per-platform `{ android, ios }` maps) into `file:` URLs inside the app's
-   native library directory, which the runtime dlopens directly. The directory
-   comes from the provisioned device config (`scripts/push-device-config.cjs`,
-   `nativeLibraryDir`). Verified offline: 92-100 refs rewritten, zero
-   `linked:libqvac__*` remaining.
+   compiled into its prebuilt `libbare-kit.so`. The current packaging step
+   includes the wallet addons in that bundle; the old runtime rewrite of
+   `linked:` references into `file:` URLs has been removed. Expiry note: if a
+   future addon is missing from the packed bundle, this crash class returns.
 
 2. **Plugin/engine mismatch** — this app's `qvac.config.json` enabled
    `tts-ggml` and `nmtcpp-translation`, but the configured TTS model

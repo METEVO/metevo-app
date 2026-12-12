@@ -1,6 +1,6 @@
 import { ENV } from '../../config/env';
 import { walletConfigFromDevice } from './deviceConfig';
-import { PaymentValidationError, assertInvoiceMatchesReview, assertPayableInvoice, assertRgbReceiveRequest, decodedInvoiceView, getPaymentStatus } from './paymentGuard';
+import { PaymentValidationError, assertInvoiceMatchesReview, requireExpectedAssetId, assertPayableInvoice, assertRgbReceiveRequest, decodedInvoiceView, getPaymentStatus } from './paymentGuard';
 import type {
   WalletProgressListener,
   WalletSessionGateway,
@@ -115,7 +115,11 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
       assertPayableInvoice(proposal.invoice);
       if (proposal.expected !== undefined) {
         const decoded = decodedInvoiceView(await wallet.account.decodeInvoice(proposal.invoice));
-        assertInvoiceMatchesReview(decoded, proposal.expected, usdmAssetId);
+        assertInvoiceMatchesReview(
+          decoded,
+          proposal.expected,
+          requireExpectedAssetId(usdmAssetId),
+        );
       }
       const response = (await wallet.account.sendPayment({
         invoice: proposal.invoice,

@@ -12,6 +12,11 @@ jest.mock('expo-file-system/legacy', () => ({
   writeAsStringAsync: jest.fn(async (path: string, value: string) => {
     mockFiles[path] = value;
   }),
+  moveAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
+    if (!(from in mockFiles)) throw new Error(`missing ${from}`);
+    mockFiles[to] = mockFiles[from];
+    delete mockFiles[from];
+  }),
 }));
 jest.mock('../../src/services/metevo/paymentJournal', () => ({
   recordSettledPayment: (entry: unknown) => mockRecord(entry),
@@ -66,4 +71,20 @@ test('a payment saved by a closed app is recorded at the next start', async () =
 
   expect(mockRecord).toHaveBeenCalledWith(expect.objectContaining({ paymentKey: 'wdk:node:sent:ef', direction: 'sent' }));
   expect(pendingFile()).toEqual([]);
+});
+
+test('rotates a corrupt file and ignores malformed rows', async () => {
+  mockFiles['/docs/pending-settlements.json'] = '{not json';
+  await resumePendingSettlements(jest.fn().mockResolvedValue('settled'));
+  expect(mockRecord).not.toHaveBeenCalled();
+  expect(mockFiles['/docs/pending-settlements.json.corrupt']).toBe('{not json');
+
+  mockFiles['/docs/pending-settlements.json'] = JSON.stringify([
+    { paymentKey: 'wdk:node:sent:01', paymentHash: '01', startedAt: Date.now(), entry: { ...ENTRY, direction: 'sent' } },
+    { paymentKey: 'wdk:node:sent:02', paymentHash: '02', startedAt: 'yesterday', entry: ENTRY },
+    { nope: true },
+  ]);
+  await resumePendingSettlements(jest.fn().mockResolvedValue('settled'));
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  expect(mockRecord).toHaveBeenCalledWith(expect.objectContaining({ paymentKey: 'wdk:node:sent:01' }));
 });

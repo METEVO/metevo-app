@@ -1,6 +1,6 @@
 import { AppState } from 'react-native';
 
-import { PaymentValidationError, describeInvoiceMismatch } from './paymentGuard';
+import { PaymentValidationError, describeInvoiceMismatch, requireExpectedAssetId } from './paymentGuard';
 import { ENV } from '../../config/env';
 import { regtestDevHooksEnabled } from '../../config/regtestDev';
 import {
@@ -269,7 +269,7 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
         const mismatch = describeInvoiceMismatch(
           decoded,
           proposal.expected,
-          status.usdmAssetId ?? null,
+          requireExpectedAssetId(status.usdmAssetId ?? null),
         );
         if (mismatch !== null) {
           throw new PaymentValidationError(

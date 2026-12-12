@@ -207,7 +207,7 @@ This example uses `remote`. For the on-device Bare path, set `EXPO_PUBLIC_WALLET
 Both phones use the same URL. `adb reverse` decides which node each one reaches. Build and install the debug APK on both devices:
 
 ```bash
-npm install            # npm ci currently rejects the lock file
+npm install            # use install for the alpha; the lock file is being refreshed
 npm run bundle:qvac    # QVAC voice worker: the build stops with a clear error without it
 npm run bundle:wallet  # Bare wallet worklet bundle: generated, never committed (needs Node 22.21+)
 cd android && NODE_ENV=development ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
@@ -224,7 +224,7 @@ ANDROID_SERIAL=<ALICE_SERIAL> node scripts/push-device-config.cjs
 ANDROID_SERIAL=<BOB_SERIAL>   node scripts/push-device-config.cjs
 ```
 
-Keep the token out of `EXPO_PUBLIC_*`, which ships inside the APK. The relay client also accepts a build-time token for release demo builds, and anyone with the APK can read it. Finally add the contact you will pay: **Contacts → Add contact**, name `Bob`, node pubkey from `./regtest.sh status`. The spoken name resolves to that pubkey locally — the relay never sees names.
+Keep the token out of `EXPO_PUBLIC_*`, which ships inside the APK. In this alpha it can only be provisioned into a debuggable build; a release APK has no per-device token path yet. Finally add the contact you will pay: **Contacts → Add contact**, name `Bob`, node pubkey from `./regtest.sh status`. The spoken name resolves to that pubkey locally - the relay never sees names.
 
 #### Voice models when the QVAC hub is unreachable
 
