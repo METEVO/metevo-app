@@ -1,3 +1,4 @@
+import { ASSET } from '../config/asset';
 import { IntentId } from '../types/intents';
 import { WalletInstruction } from '../ai/qwen';
 
@@ -18,6 +19,9 @@ export interface VoiceIntentAction {
 }
 
 const BTC_CURRENCY_PATTERN = /sat|btc|bitcoin/i;
+const DOLLAR_CURRENCY_WORDS = new Set(
+  ['usd', 'usdm', 'dollar', 'dollars', ASSET.ticker, ASSET.spokenName].map((word) => word.toLowerCase()),
+);
 
 /** Whole positive amounts only: the spoken flow rounds, never truncates. */
 function payableAmount(amount: number | null): amount is number {
@@ -43,6 +47,7 @@ export function intentActionFromInstruction(
         instruction.currency !== null && BTC_CURRENCY_PATTERN.test(instruction.currency)
           ? 'BITCOIN_SATOSHI'
           : 'USDM';
+      const spokenAsset = asset === 'USDM' ? ASSET.spokenName : asset;
       const payable =
         payableAmount(instruction.amount) &&
         instruction.recipient !== null &&
@@ -60,7 +65,7 @@ export function intentActionFromInstruction(
         payload,
         announcement:
           payload !== null
-            ? `Preparing to send ${instruction.amount} ${asset} to ${instruction.recipient!.trim()}. Review and confirm.`
+            ? `Preparing to send ${instruction.amount} ${spokenAsset} to ${instruction.recipient!.trim()}. Review and confirm.`
             : 'Opening the payment preview. Add the missing details to continue.',
         transcript,
       };
@@ -77,12 +82,12 @@ export function intentActionFromInstruction(
       };
     case 'SWAP': {
       const purchaseUsd = /\b(buy|purchase)\b/i.test(transcript) &&
-        /^(usd|usdm|dollars?)$/i.test(instruction.currency ?? '') &&
+        DOLLAR_CURRENCY_WORDS.has((instruction.currency ?? '').toLowerCase()) &&
         Number.isSafeInteger(instruction.amount) && instruction.amount! > 0;
       return {
         cardId: 'swap',
         payload: purchaseUsd ? { purchaseUsd: true, draft: String(instruction.amount) } : null,
-        announcement: 'Opening Buy USDm. Enter the whole USDm amount you want to receive, then review and confirm.',
+        announcement: `Opening Buy ${ASSET.spokenName}. Enter the whole ${ASSET.spokenName} amount you want to receive, then review and confirm.`,
         transcript,
       };
     }

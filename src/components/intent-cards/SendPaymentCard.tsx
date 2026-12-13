@@ -23,6 +23,7 @@ import {
   PaymentVoiceIntent,
   parseVoicePaymentIntent,
 } from '../../services/metevo/paymentIntent';
+import { ASSET, formatAssetAmount } from '../../config/asset';
 import { metevoDesignTokens } from '../../design/designTokens';
 import { layout, scale } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
@@ -183,7 +184,7 @@ function TapSendSetup({
     <View style={styles.panel}>
       <View style={styles.header}>
         <Text style={styles.title}>How much to {recipient}?</Text>
-        <Text style={styles.body}>Amount in USDm</Text>
+        <Text style={styles.body}>Amount in {ASSET.displayLabel}</Text>
         <TextInput
           style={styles.amountInput}
           value={amountDraft}
@@ -191,7 +192,7 @@ function TapSendSetup({
           keyboardType="number-pad"
           returnKeyType="done"
           onSubmitEditing={submitAmount}
-          accessibilityLabel={`Amount in USDm for ${recipient}`}
+          accessibilityLabel={`Amount in ${ASSET.displayLabel} for ${recipient}`}
           autoFocus
         />
         <Text style={styles.caption}>Whole dollars only for now.</Text>
@@ -396,7 +397,7 @@ function RelaySendPaymentCard({
 }
 
 function formatAmount(amount: number): string {
-  return `${amount.toFixed(2)} USDm`;
+  return formatAssetAmount(amount);
 }
 
 function shortenInvoice(invoice: string): string {

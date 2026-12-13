@@ -1,12 +1,13 @@
 import { useCallback, useState } from 'react';
 
+import { ASSET } from '../config/asset';
 import { IntentId } from '../types/intents';
 
 /** Short, spoken-style description of every intent (demo + docs helper). */
 const INTENT_DESCRIPTIONS: Record<IntentId, string> = {
-  'send-usdm': 'Send stablecoins (USDm over RGB) to someone',
+  'send-usdm': `Send stablecoins (${ASSET.displayLabel} over RGB) to someone`,
   'send-btc': 'Send on-chain bitcoin (sats) to someone',
-  'create-usdm-invoice': 'Create a USDm invoice (request money)',
+  'create-usdm-invoice': `Create a ${ASSET.displayLabel} invoice (request money)`,
   'read-transactions': 'Read the last transactions out loud',
   'read-spending-overview': 'Summarise spending over time',
   'read-balance': 'Read all balances out loud',
@@ -14,7 +15,7 @@ const INTENT_DESCRIPTIONS: Record<IntentId, string> = {
   profile: 'Show this wallet and its mode',
   'import-contact': 'Review and explicitly add a shared contact',
   'invoice-request': 'Answer an invoice request relayed by the LSP',
-  swap: 'Buy USDm with bitcoin (sats) through the LSP',
+  swap: `Buy ${ASSET.displayLabel} with bitcoin (sats) through the LSP`,
 };
 
 /**

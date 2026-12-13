@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { ASSET, wholeToBaseUnits } from '../config/asset';
 import { ENV } from '../config/env';
 import {
   InvoiceRelay,
@@ -65,9 +66,6 @@ const RELAY_POLL_INTERVAL_MS = 1_500;
 const RELAY_ANSWER_TIMEOUT_MS = 90_000;
 /** Phone clocks drift; an invoice made this long before the request still counts. */
 const INVOICE_CLOCK_SKEW_SEC = 120;
-
-/** USDm has 8 decimals: 20 USDm = 2_000_000_000 base units. */
-const USDM_BASE_UNITS_PER_USD = 10 ** 8;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -231,7 +229,7 @@ export function usePaymentFlow() {
             const expected: ReviewedPayment = {
               // In mock mode the "recipient" is a label, not a node.
               payeePubkey: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock' ? null : recipientPubkey,
-              assetAmountBaseUnits: intent.amount * USDM_BASE_UNITS_PER_USD,
+              assetAmountBaseUnits: wholeToBaseUnits(intent.amount),
               ...(ENV.EXPO_PUBLIC_WALLET_MODE === 'mock' ? {} : { notBeforeSec }),
             };
             let paymentHash: string | null = null;
@@ -304,7 +302,7 @@ export function usePaymentFlow() {
       proposal.expected !== undefined &&
       proposal.expected.assetAmountBaseUnits > available
     ) {
-      failWith('Not enough USDm for this payment. Nothing was submitted.');
+      failWith(`Not enough ${ASSET.displayLabel} for this payment. Nothing was submitted.`);
       return;
     }
     // A device without any screen lock cannot show the prompt: on a dev
@@ -315,7 +313,7 @@ export function usePaymentFlow() {
         // Design payment.confirm: the biometric prompt names this exact
         // payment; DEVICE_CREDENTIAL is the enrolled fallback.
         await authenticateToAccessSecrets(
-          `Confirm sending ${proposal.amount} ${proposal.asset} to ${proposal.recipient}`,
+          `Confirm sending ${proposal.amount} ${ASSET.displayLabel} to ${proposal.recipient}`,
         );
       } catch {
         // Cancelled or failed authorization: nothing was submitted, review

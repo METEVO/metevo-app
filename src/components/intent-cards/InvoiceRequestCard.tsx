@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
+import { formatAssetAmount, wholeToBaseUnits } from '../../config/asset';
 import SuccessVoice from '../../assets/voice_success_dark.svg';
 import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useBackAction } from '../../hooks/useBackAction';
@@ -23,8 +24,6 @@ import { invoiceRequestBackAction, type InvoiceRequestStage } from '../../utils/
  * whether the recipient's own node creates one. Nothing is created, and no
  * money moves, before the recipient taps Create invoice.
  */
-
-const USDM_BASE_UNITS_PER_USD = 10 ** 8;
 
 interface InvoiceInboxPayload {
   requestId: string;
@@ -62,7 +61,7 @@ function parsePayload(payload: unknown): InvoiceInboxPayload | null {
 }
 
 function formatUsd(amountUsd: number): string {
-  return `${amountUsd.toFixed(2)} USDm`;
+  return formatAssetAmount(amountUsd);
 }
 
 export function InvoiceRequestCard({
@@ -118,7 +117,7 @@ export function InvoiceRequestCard({
     setNote(null);
     let created: { invoice: string; paymentHash: string | null };
     try {
-      created = await createUsdmInvoice(request.amountUsd * USDM_BASE_UNITS_PER_USD);
+      created = await createUsdmInvoice(wholeToBaseUnits(request.amountUsd));
     } catch (cause) {
       console.log(
         '[metevo] relay invoice creation failed:',

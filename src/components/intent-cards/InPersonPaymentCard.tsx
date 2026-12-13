@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import AttentionVoice from '../../assets/voice_attention_dark.svg';
 import ProcessingVoice from '../../assets/voice_processing_dark.svg';
 import SuccessVoice from '../../assets/voice_success_dark.svg';
-import { ENV } from '../../config/env';
+import { baseUnitsToWhole, formatAssetAmount } from '../../config/asset';
 import { useBackAction } from '../../hooks/useBackAction';
 import { useInPersonPayment } from '../../hooks/useInPersonPayment';
 import { inPersonBackAction } from '../../utils/cardBackActions';
@@ -172,7 +172,7 @@ function reviewedAmount(proposal: InPersonProposal): string {
   if (baseUnits === null) {
     return 'not stated';
   }
-  return `${(baseUnits / 100_000_000).toFixed(2)} ${ENV.EXPO_PUBLIC_RLN_USDM_TICKER}`;
+  return formatAssetAmount(baseUnitsToWhole(baseUnits));
 }
 
 const makeStyles = (theme: MetevoTheme) => ({

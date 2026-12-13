@@ -31,7 +31,7 @@ describe('wallet instruction -> intent card mapping', () => {
       amount: 25,
       recipient: 'Andrea',
     });
-    expect(action!.announcement).toContain('25 USDM');
+    expect(action!.announcement).toContain('25 USDm');
     expect(action!.announcement).toContain('Andrea');
   });
 

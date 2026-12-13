@@ -1,8 +1,9 @@
+import { ASSET, AssetConfig } from '../../config/asset';
 import type { PaymentFlowStage } from '../../hooks/usePaymentFlow';
 
 export interface PaymentMessageContext {
   recipient: string;
-  /** Whole USDm. */
+  /** Whole units of the configured asset. */
   amount: number;
   /** A payment hash is known, so "Check status" can ask about it. */
   canCheckStatus?: boolean;
@@ -42,7 +43,7 @@ export function paymentMessage(
       };
     case 'review':
       return {
-        title: `Send ${amount} USDm to ${recipient}?`,
+        title: `Send ${amount} ${ASSET.displayLabel} to ${recipient}?`,
         spoken: [
           `${recipient} accepted. Check the amount: ${money}.`,
           balanceWarning,
@@ -87,8 +88,6 @@ export function paymentMessage(
   }
 }
 
-const USDM_BASE_UNITS_PER_CENT = 10 ** 6;
-
 /**
  * Warns without blocking: the shown balance can lag behind the node, so a
  * payment above it is still allowed and the node has the final word.
@@ -96,15 +95,17 @@ const USDM_BASE_UNITS_PER_CENT = 10 ** 6;
 export function lowBalanceWarning(
   amount: number,
   balanceUsdmBaseUnits: number | null,
+  asset: AssetConfig = ASSET,
 ): string | null {
   if (balanceUsdmBaseUnits === null) {
     return null;
   }
-  const balanceCents = Math.floor(balanceUsdmBaseUnits / USDM_BASE_UNITS_PER_CENT);
+  const baseUnitsPerCent = asset.baseUnitsPerWhole / 100;
+  const balanceCents = Math.floor(balanceUsdmBaseUnits / baseUnitsPerCent);
   if (amount * 100 <= balanceCents) {
     return null;
   }
-  return `Your balance is ${(balanceCents / 100).toFixed(2)} USDm, less than this payment. It may fail.`;
+  return `Your balance is ${(balanceCents / 100).toFixed(2)} ${asset.displayLabel}, less than this payment. It may fail.`;
 }
 
 export const NOT_AUTHORIZED_NOTE = 'Not confirmed. Nothing was sent.';
@@ -113,7 +114,7 @@ export const NOT_AUTHORIZED_NOTE = 'Not confirmed. Nothing was sent.';
 export const MAX_TAP_AMOUNT = 1_000_000;
 
 /**
- * Typed USDm amount: whole numbers only until the relay accepts decimals
+ * Typed amount of the configured asset: whole numbers only until the relay accepts decimals
  * (`amount_usd` is an integer on the LSP). "12.50" is refused, never rounded.
  */
 export function parseWholeUsdm(text: string): number | null {

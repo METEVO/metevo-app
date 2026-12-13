@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { WalletInstruction } from '../ai/qwen';
+import { ASSET } from '../config/asset';
 
 /**
  * Tiered intent understanding (design phase 4). Tier 0 is deterministic
@@ -53,7 +54,7 @@ function emptyInstruction(intent: IntentName): WalletInstruction {
   };
 }
 
-const USD_AMOUNT = /(?:\$|usdm\s*)?(\d+(?:\.\d+)?)\s*(?:usdm|dollars?|bucks)?\b/i;
+const USD_AMOUNT = /(?:\$|usd[mt]\s*)?(\d+(?:\.\d+)?)\s*(?:usd[mt]|dollars?|bucks)?\b/i;
 const SAT_AMOUNT = /(\d+(?:\.\d+)?)\s*(?:sats?|satoshis?|btc|bitcoin)\b/i;
 const RECIPIENT = /\bto\s+([a-z][a-z .'-]{1,40}?)(?:\s+(?:and|then|please)|\s*$)/i;
 
@@ -102,7 +103,7 @@ export function parseWithRules(transcript: string): WalletInstruction | null {
       currency:
         satAmount === null
           ? usdAmount !== null
-            ? 'USDm'
+            ? ASSET.spokenName
             : null
           : /\d\s*(btc|bitcoin)\b/.test(text)
             ? 'BTC'
@@ -123,7 +124,7 @@ export function parseWithRules(transcript: string): WalletInstruction | null {
     const satAmount = firstMatch(text, SAT_AMOUNT);
     const usdAmount = firstMatch(text, USD_AMOUNT);
     const amount = satAmount ?? usdAmount;
-    const currency = satAmount !== null ? 'sats' : usdAmount !== null ? 'USDm' : null;
+    const currency = satAmount !== null ? 'sats' : usdAmount !== null ? ASSET.spokenName : null;
     return {
       ...emptyInstruction('SEND_PAYMENT'),
       amount,

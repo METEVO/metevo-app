@@ -1,5 +1,9 @@
 import { ENV } from '../../config/env';
-import { loadDeviceWalletConfig } from './deviceConfig';
+import {
+  loadDeviceWalletConfig,
+  loadRemoteDeviceWalletConfig,
+  WalletConfigError,
+} from './deviceConfig';
 import { MetevoLspClient } from './lsp-api';
 
 /**
@@ -10,7 +14,15 @@ import { MetevoLspClient } from './lsp-api';
 export async function loadRelayClient(): Promise<MetevoLspClient> {
   // The token is a credential: it only ever comes from the provisioned
   // device config, never from EXPO_PUBLIC_* (those values ship in the APK).
-  const device = await loadDeviceWalletConfig();
+  const device =
+    ENV.EXPO_PUBLIC_WALLET_MODE === 'remote'
+      ? await loadRemoteDeviceWalletConfig()
+      : await loadDeviceWalletConfig();
+  if (device.lspApiUrl === undefined || device.lspBearerToken === undefined) {
+    throw new WalletConfigError(
+      'the invoice relay needs lspApiUrl and lspBearerToken in the device wallet configuration',
+    );
+  }
   return new MetevoLspClient({
     baseUrl: device.lspApiUrl,
     bearerToken: device.lspBearerToken,

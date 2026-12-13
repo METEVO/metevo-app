@@ -11,7 +11,7 @@ import { scale } from './styles';
 interface BalancesCardProps {
   /** "Available balance" online, "Last known balance" offline. */
   label: string;
-  /** Formatted USDm amount ("460.00 USDm" or "— USDm"). */
+  /** Formatted stablecoin amount ("460.00 USDm", "460.00 USDT (test)" or "— USDm"). */
   usdm: string;
   /** Formatted spendable sats ("99,678,917 sats"). */
   sats: string;
@@ -19,7 +19,7 @@ interface BalancesCardProps {
 
 /**
  * The design's single top balance box (reference 206 x 43): a muted label,
- * the USDm amount in the title size, then the sats balance on the same row.
+ * the stablecoin amount in the title size, then the sats balance on the same row.
  * Purely presentational; values come from the wallet session.
  */
 export function BalancesCard({ label, usdm, sats }: BalancesCardProps) {

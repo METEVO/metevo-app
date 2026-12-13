@@ -45,8 +45,9 @@ const deviceConfigSchema = z
     bitcoindRpcPort: z.number().int().min(1).max(65_535),
     bitcoindRpcUsername: z.string().min(1),
     bitcoindRpcPassword: z.string().min(1),
-    /** Esplora/Electrs indexer as host:port - the utexo harness format
-     * carries no URL scheme (e.g. "127.0.0.1:50001"). */
+    /** Esplora/Electrs indexer: host:port as in the utexo harness (e.g.
+     * "127.0.0.1:50001"), or a full URL such as tcp://host:50001 or
+     * https://esplora.signet.kaleidoswap.com (Mutinynet). */
     rgbIndexerUrl: z.string().min(1),
     /** RGB transport endpoint: rpc:// for a local proxy, rpcs:// behind TLS. */
     rgbProxyEndpoint: z
@@ -78,10 +79,43 @@ const deviceConfigSchema = z
 export type DeviceWalletConfig = z.infer<typeof deviceConfigSchema>;
 
 /**
- * Loads and validates the provisioned configuration. Error messages
- * describe field paths and reasons only - never the values.
+ * Remote mode runs no node on the phone: it reads only the RGB proxy (and,
+ * for the LSP invoice relay, lspApiUrl + lspBearerToken). A Mutinynet
+ * profile without our LSP therefore omits the LSP and bitcoind fields.
+ */
+const remoteDeviceConfigSchema = deviceConfigSchema
+  .partial({
+    lspApiUrl: true,
+    lspBearerToken: true,
+    bitcoindRpcHost: true,
+    bitcoindRpcPort: true,
+    bitcoindRpcUsername: true,
+    bitcoindRpcPassword: true,
+  })
+  .refine(
+    (config) => (config.lspApiUrl === undefined) === (config.lspBearerToken === undefined),
+    { message: 'lspApiUrl and lspBearerToken must be provisioned together', path: ['lspBearerToken'] },
+  );
+
+export type RemoteDeviceWalletConfig = z.infer<typeof remoteDeviceConfigSchema>;
+
+/**
+ * Loads and validates the provisioned configuration for wdk mode (and the
+ * LSP relay). Error messages describe field paths and reasons only - never
+ * the values.
  */
 export async function loadDeviceWalletConfig(): Promise<DeviceWalletConfig> {
+  return loadProvisionedConfig(deviceConfigSchema);
+}
+
+/** Same file, validated for remote mode: LSP and bitcoind fields optional. */
+export async function loadRemoteDeviceWalletConfig(): Promise<RemoteDeviceWalletConfig> {
+  return loadProvisionedConfig(remoteDeviceConfigSchema);
+}
+
+async function loadProvisionedConfig<Config extends RemoteDeviceWalletConfig>(
+  schema: z.ZodType<Config, z.ZodTypeDef, unknown>,
+): Promise<Config> {
   const path = `${FileSystem.documentDirectory ?? ''}${DEVICE_CONFIG_FILE}`;
 
   let raw: string;
@@ -102,7 +136,7 @@ export async function loadDeviceWalletConfig(): Promise<DeviceWalletConfig> {
     );
   }
 
-  const parsed = deviceConfigSchema.safeParse(parsedJson);
+  const parsed = schema.safeParse(parsedJson);
   if (!parsed.success) {
     const details = parsed.error.issues
       .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
@@ -117,11 +151,11 @@ export async function loadDeviceWalletConfig(): Promise<DeviceWalletConfig> {
 }
 
 /** The LSP bearer token must not travel in cleartext outside dev. */
-function assertTlsOutsideDev(config: DeviceWalletConfig): void {
+function assertTlsOutsideDev(config: RemoteDeviceWalletConfig): void {
   if (ENV.EXPO_PUBLIC_METEVO_ENV !== 'prod') {
     return;
   }
-  if (!config.lspApiUrl.startsWith('https://')) {
+  if (config.lspApiUrl !== undefined && !config.lspApiUrl.startsWith('https://')) {
     throw new WalletConfigError('lspApiUrl must use https:// when EXPO_PUBLIC_METEVO_ENV=prod');
   }
   if (!config.rgbProxyEndpoint.startsWith('rpcs://')) {
@@ -129,7 +163,7 @@ function assertTlsOutsideDev(config: DeviceWalletConfig): void {
   }
 }
 
-function assertNoDevOverridesOutsideRegtestDev(config: DeviceWalletConfig): void {
+function assertNoDevOverridesOutsideRegtestDev(config: RemoteDeviceWalletConfig): void {
   if (regtestDevHooksEnabled()) {
     return;
   }

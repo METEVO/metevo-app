@@ -10,6 +10,7 @@ import { StatusHeader } from '../components/StatusHeader';
 import { TaskPanel } from '../components/TaskPanel';
 import { ActionButton } from '../components/ui/ActionButton';
 import { layout, scale } from '../components/styles';
+import { ASSET } from '../config/asset';
 import { ENV } from '../config/env';
 import { useTheme, useThemedStyles, type MetevoTheme } from '../design/ThemeContext';
 import { designFrameWidth } from '../design/theme';
@@ -275,7 +276,7 @@ function HomeShell({ session }: { session: WalletSession }) {
         <TaskPanel variant="attention">
           <View style={styles.statusPanel}>
             <View style={styles.statusCopy}>
-              <Text style={styles.statusTitle}>{'The USDm channel did not come up'}</Text>
+              <Text style={styles.statusTitle}>{`The ${ASSET.displayLabel} channel did not come up`}</Text>
               <Text style={styles.statusBody}>{session.wallet.provisionError}</Text>
             </View>
             <ActionButton
@@ -292,13 +293,13 @@ function HomeShell({ session }: { session: WalletSession }) {
               <>
                 <Text style={styles.panelTitle}>Cannot reach the payment network</Text>
                 <Text style={styles.statusBody}>
-                  Your USDm channel is still there. Sending and receiving come back when the
-                  connection does.
+                  Your {ASSET.displayLabel} channel is still there. Sending and receiving come back
+                  when the connection does.
                 </Text>
               </>
             ) : (
               <>
-                <Text style={styles.panelTitle}>{'Opening your USDm channel…'}</Text>
+                <Text style={styles.panelTitle}>{`Opening your ${ASSET.displayLabel} channel…`}</Text>
                 <Text style={styles.statusBody}>
                   Sending and receiving unlock when it is ready.
                 </Text>
