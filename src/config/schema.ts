@@ -261,6 +261,19 @@ export const appEnvSchema = baseAppEnvSchema.superRefine((env, context) => {
       message: 'must equal EXPO_PUBLIC_RLN_USDM_ASSET_ID when both are set',
     });
   }
+  // Off regtest a ticker lookup is ambiguous: anyone can issue the same ticker.
+  // The asset id is the only identity, so require it before a payment can start.
+  if (
+    env.EXPO_PUBLIC_WALLET_NETWORK !== 'regtest' &&
+    env.EXPO_PUBLIC_ASSET_ID === undefined &&
+    env.EXPO_PUBLIC_RLN_USDM_ASSET_ID === undefined
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EXPO_PUBLIC_ASSET_ID'],
+      message: 'must pin the asset id outside regtest',
+    });
+  }
   if (env.EXPO_PUBLIC_INVOICE_TRANSPORT === 'nostr' && env.EXPO_PUBLIC_NOSTR_RELAYS.length === 0) {
     context.addIssue({
       code: z.ZodIssueCode.custom,

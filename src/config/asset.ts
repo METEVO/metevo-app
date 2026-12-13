@@ -53,6 +53,15 @@ export function resolveAssetConfig(env: AssetEnv): AssetConfig {
   if (!Number.isInteger(precision) || precision < 0 || precision > MAX_PRECISION) {
     throw new Error(`asset precision must be an integer from 0 to ${MAX_PRECISION}`);
   }
+  // A known ticker has exactly one precision. Guessing it is a 100x error:
+  // a USDT amount scaled with 8 instead of 6 moves 100x more base units.
+  const upperTicker = ticker.toUpperCase();
+  if (upperTicker === 'USDT' && precision !== 6) {
+    throw new Error('USDT precision must be 6');
+  }
+  if (upperTicker === 'USDM' && precision !== 8) {
+    throw new Error('USDm precision must be 8');
+  }
   return {
     ticker,
     assetId: env.EXPO_PUBLIC_ASSET_ID ?? env.EXPO_PUBLIC_RLN_USDM_ASSET_ID ?? null,
