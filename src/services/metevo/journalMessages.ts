@@ -1,3 +1,4 @@
+import { ASSET, AssetConfig, formatAssetAmount } from '../../config/asset';
 import type { JournalEntry, SpendingSummary } from './paymentJournal';
 import { spokenDollars } from './paymentMessages';
 
@@ -8,8 +9,8 @@ export const EMPTY_HISTORY = 'No payments yet on this phone.';
 
 const SPOKEN_HISTORY_LIMIT = 3;
 
-export function formatUsdm(amount: number): string {
-  return `${amount.toFixed(2)} USDm`;
+export function formatUsdm(amount: number, asset: AssetConfig = ASSET): string {
+  return formatAssetAmount(amount, asset);
 }
 
 function spokenEntry(entry: JournalEntry): string {

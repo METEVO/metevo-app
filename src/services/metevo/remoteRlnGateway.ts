@@ -1,3 +1,4 @@
+import { ASSET } from '../../config/asset';
 import { ENV } from '../../config/env';
 import { WalletConfigError } from './deviceConfig';
 import {
@@ -120,7 +121,7 @@ export function createRemoteRlnWalletSessionGateway(
 
       // Best effort, as in the other gateways: the home shell keeps polling
       // and gates send/receive on channelReady.
-      onProgress('provisioning-channel', 'Checking your USDm channel…');
+      onProgress('provisioning-channel', `Checking your ${ASSET.displayLabel} channel…`);
       await waitForUsdmChannel(node);
 
       client = node;
@@ -154,7 +155,7 @@ export function createRemoteRlnWalletSessionGateway(
       const node = openClient();
       if (proposal.expected !== undefined) {
         // The invoice may come from the relay, so the node pays only what
-        // the user reviewed: same payee, same USDm asset, same amount.
+        // the user reviewed: same payee, same pinned asset, same amount.
         const decoded = await node.decodeLnInvoice(proposal.invoice);
         assertInvoiceMatchesReview(
           decoded,
@@ -203,7 +204,7 @@ export function createRemoteRlnWalletSessionGateway(
     async createUsdmInvoice(amountBaseUnits) {
       const node = openClient();
       if (usdmAssetId === null) {
-        throw new Error('the USDm asset is not known to this node');
+        throw new Error(`the ${ASSET.displayLabel} asset is not known to this node`);
       }
       const { rgb_htlc_min_msat: htlcMinimumMsat } = await node.nodeInfo();
       const invoice = await node.createLnInvoice({
@@ -218,7 +219,7 @@ export function createRemoteRlnWalletSessionGateway(
     async createRgbReceiveInvoice(assetId, amountBaseUnits) {
       assertRgbReceiveRequest(assetId, amountBaseUnits);
       if (usdmAssetId === null) {
-        throw new PaymentValidationError('the USDm asset is not known to this node');
+        throw new PaymentValidationError(`the ${ASSET.displayLabel} asset is not known to this node`);
       }
       if (assetId !== usdmAssetId) {
         throw new PaymentValidationError('unexpected receive asset');
@@ -279,8 +280,8 @@ function defaultDependencies(): RemoteRlnGatewayDependencies {
     authenticate: ENV.EXPO_PUBLIC_WALLET_AUTH
       ? authenticateToAccessSecrets
       : async () => undefined,
-    usdmTicker: ENV.EXPO_PUBLIC_RLN_USDM_TICKER,
-    pinnedUsdmAssetId: ENV.EXPO_PUBLIC_RLN_USDM_ASSET_ID ?? null,
+    usdmTicker: ASSET.ticker,
+    pinnedUsdmAssetId: ASSET.assetId,
     peerUri: ENV.EXPO_PUBLIC_RLN_PEER_URI ?? null,
     channelWaitTimeoutMs: ENV.EXPO_PUBLIC_CHANNEL_PROVISION_TIMEOUT_MS,
     channelPollIntervalMs: CHANNEL_POLL_INTERVAL_MS,

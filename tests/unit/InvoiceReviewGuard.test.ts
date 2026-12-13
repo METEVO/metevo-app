@@ -34,8 +34,8 @@ test('refuses an invoice created before the request', () => {
   expect(() => assertInvoiceMatchesReview({ ...INVOICE, timestamp: 1_000 }, reviewed, 'rgb:usdm')).not.toThrow();
 });
 
-test('needs a known USDm asset id for a reviewed payment', () => {
-  expect(() => requireExpectedAssetId(null)).toThrow('USDm asset is not known');
-  expect(() => requireExpectedAssetId('  ')).toThrow('USDm asset is not known');
+test('needs a known asset id for a reviewed payment', () => {
+  expect(() => requireExpectedAssetId(null)).toThrow('payment asset is not known');
+  expect(() => requireExpectedAssetId('  ')).toThrow('payment asset is not known');
   expect(requireExpectedAssetId('rgb:usdm')).toBe('rgb:usdm');
 });

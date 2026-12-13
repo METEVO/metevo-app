@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { baseUnitsToWhole } from '../config/asset';
 import { ENV } from '../config/env';
 import { isKnownContact } from '../services/metevo/contacts';
 import { invoicePaysAnotherNode } from '../services/metevo/paymentGuard';
@@ -58,7 +59,6 @@ export interface InPersonProposal {
 }
 
 const NFC_READ_TIMEOUT_MS = 30_000;
-const USDM_BASE_UNITS_PER_USD = 10 ** 8;
 const GROUP_JOIN_TIMEOUT_MS = 30_000;
 const INVOICE_FETCH_TIMEOUT_MS = 10_000;
 
@@ -249,7 +249,7 @@ export function useInPersonPayment() {
         check: checkPayment,
         entry: {
           direction: 'sent',
-          amountUsdm: proposal.decoded.assetAmount / USDM_BASE_UNITS_PER_USD,
+          amountUsdm: baseUnitsToWhole(proposal.decoded.assetAmount),
           counterparty: null,
           channel: 'in-person',
         },

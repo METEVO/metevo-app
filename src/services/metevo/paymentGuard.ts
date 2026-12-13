@@ -96,14 +96,14 @@ export function assertInvoiceMatchesReview(
 }
 
 /**
- * A reviewed USDm payment must know which asset it reviews. With a null id
+ * A reviewed payment must know which asset it reviews. With a null id
  * the asset check in describeInvoiceMismatch would be skipped, so fail closed
  * before the invoice reaches the node.
  */
 export function requireExpectedAssetId(assetId: string | null): string {
   if (assetId === null || assetId.trim().length === 0) {
     throw new PaymentValidationError(
-      'the USDm asset is not known to this wallet; nothing was submitted',
+      'the payment asset is not known to this wallet; nothing was submitted',
     );
   }
   return assetId;
