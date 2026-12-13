@@ -7,7 +7,14 @@ import {
   createLspInvoiceRelay,
   createMockInvoiceRelay,
 } from '../services/metevo/invoiceRelay';
-import { createNostrInvoiceRelay, getInvoiceService, isNostrTransport } from '../services/metevo/nostr/invoiceService';
+import {
+  INVOICE_REQUEST_TTL_MS,
+  createNostrInvoiceRelay,
+  getInvoiceService,
+  isNostrTransport,
+} from '../services/metevo/nostr/invoiceService';
+import type { OutgoingResume } from '../services/metevo/nostr/resumeOutgoing';
+import { REQUEST_SAFETY_MARGIN_MS, isInvoicePayableAt } from '../utils/invoiceRequestLifetime';
 import { findContactByName, isValidNodePubkey } from '../services/metevo/contacts';
 import { PaymentValidationError, describeInvoiceMismatch } from '../services/metevo/paymentGuard';
 import { recordSettledPayment } from '../services/metevo/paymentJournal';
@@ -60,6 +67,17 @@ export interface PaymentFlowProposal {
 }
 
 const UNKNOWN_RECHECK_INTERVAL_MS = 10_000;
+
+interface InvoiceRound {
+  recipient: string;
+  asset: string;
+  amount: number;
+  recipientPubkey: string;
+  requestId: string;
+  /** Unix seconds: an invoice created earlier was not made for this request. */
+  notBeforeSec: number;
+  invoice: string;
+}
 
 /** Relay answer polling: the recipient has up to 90 s to confirm the
  * request and create the invoice on their own node. */
@@ -127,6 +145,8 @@ export function usePaymentFlow() {
    * only, it never sends a new one. */
   const paymentHashRef = useRef<string | null>(null);
   const checkingRef = useRef(false);
+  /** A resumed payment asks the node once right away instead of waiting for the first interval. */
+  const resumeCheckPendingRef = useRef(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const paymentWalletRef = useRef('');
   /** Bumped by cancel: a request loop from an abandoned attempt stops and
@@ -210,6 +230,86 @@ export function usePaymentFlow() {
     return relayRef.current;
   }, []);
 
+  /** The same decode and paymentGuard checks guard every invoice before Confirm shows, fresh or resumed. */
+  const reviewInvoice = useCallback(
+    async (
+      round: InvoiceRound,
+      abandoned: () => boolean,
+    ): Promise<void> => {
+      const mock = ENV.EXPO_PUBLIC_WALLET_MODE === 'mock';
+      const expected: ReviewedPayment = {
+        // In mock mode the "recipient" is a label, not a node.
+        payeePubkey: mock ? null : round.recipientPubkey,
+        assetAmountBaseUnits: wholeToBaseUnits(round.amount),
+        ...(mock ? {} : { notBeforeSec: round.notBeforeSec }),
+      };
+      let paymentHash: string | null = null;
+      if (!mock) {
+        const decoded = await decodeInvoice(round.invoice).catch(() => null);
+        paymentHash = decoded?.paymentHash ?? null;
+        if (abandoned()) return;
+        if (decoded === null || describeInvoiceMismatch(decoded, expected, null) !== null) {
+          failWith('The answer was not a valid invoice for this request. Nothing was paid.');
+          return;
+        }
+        if (!isInvoicePayableAt(decoded, Date.now())) {
+          failWith('The invoice expired before you could pay it. Nothing was paid.');
+          return;
+        }
+      }
+      setProposal({
+        recipient: round.recipient,
+        asset: round.asset,
+        amount: round.amount,
+        invoice: round.invoice,
+        requestId: round.requestId,
+        expected,
+        paymentHash,
+      });
+      const warning = lowBalanceWarning(round.amount, walletRef.current?.balanceUsdmBaseUnits ?? null);
+      contextRef.current = { ...contextRef.current, balanceWarning: warning };
+      setBalanceWarning(warning);
+      enterStage('review');
+    },
+    [decodeInvoice, enterStage, failWith],
+  );
+
+  /** Polls one request until its answer, then hands the invoice to review. */
+  const awaitAnswer = useCallback(
+    async (
+      round: Omit<InvoiceRound, 'invoice'>,
+      relay: InvoiceRelay,
+      deadline: number,
+      abandoned: () => boolean,
+    ): Promise<void> => {
+      waitingRequestRef.current = { requestId: round.requestId, relay };
+      while (Date.now() < deadline) {
+        const answer = await relay.pollResponse(round.requestId);
+        if (abandoned()) return;
+        if (answer.status === 'delivered') {
+          waitingRequestRef.current = null;
+          await reviewInvoice({ ...round, invoice: answer.invoice }, abandoned);
+          return;
+        }
+        if (answer.status === 'declined') {
+          waitingRequestRef.current = null;
+          failWith(`${round.recipient} declined the request.`);
+          return;
+        }
+        if (answer.status === 'expired') {
+          abandonWaitingRequest('expired');
+          failWith('The request expired before the invoice arrived.');
+          return;
+        }
+        await sleep(RELAY_POLL_INTERVAL_MS);
+        if (abandoned()) return;
+      }
+      abandonWaitingRequest('expired');
+      failWith('The recipient did not answer in time. Try again.');
+    },
+    [abandonWaitingRequest, failWith, reviewInvoice],
+  );
+
   const start = useCallback(
     async (intent: PaymentVoiceIntent) => {
       contextRef.current = {
@@ -241,62 +341,19 @@ export function usePaymentFlow() {
           amountUsd: intent.amount,
         });
         if (abandoned()) return;
-        waitingRequestRef.current = { requestId: request.requestId, relay };
-        const deadline = Date.now() + RELAY_ANSWER_TIMEOUT_MS;
-        while (Date.now() < deadline) {
-          const answer = await relay.pollResponse(request.requestId);
-          if (abandoned()) return;
-          if (answer.status === 'delivered') {
-            waitingRequestRef.current = null;
-            const expected: ReviewedPayment = {
-              // In mock mode the "recipient" is a label, not a node.
-              payeePubkey: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock' ? null : recipientPubkey,
-              assetAmountBaseUnits: wholeToBaseUnits(intent.amount),
-              ...(ENV.EXPO_PUBLIC_WALLET_MODE === 'mock' ? {} : { notBeforeSec }),
-            };
-            let paymentHash: string | null = null;
-            if (ENV.EXPO_PUBLIC_WALLET_MODE !== 'mock') {
-              const decoded = await decodeInvoice(answer.invoice).catch(() => null);
-              paymentHash = decoded?.paymentHash ?? null;
-              if (abandoned()) return;
-              if (decoded === null || describeInvoiceMismatch(decoded, expected, null) !== null) {
-                failWith('The answer was not a valid invoice for this request. Nothing was paid.');
-                return;
-              }
-            }
-            setProposal({
-              recipient: intent.recipient,
-              asset: intent.asset,
-              amount: intent.amount,
-              invoice: answer.invoice,
-              requestId: request.requestId,
-              expected,
-              paymentHash,
-            });
-            const warning = lowBalanceWarning(
-              intent.amount,
-              walletRef.current?.balanceUsdmBaseUnits ?? null,
-            );
-            contextRef.current = { ...contextRef.current, balanceWarning: warning };
-            setBalanceWarning(warning);
-            enterStage('review');
-            return;
-          }
-          if (answer.status === 'declined') {
-            waitingRequestRef.current = null;
-            failWith(`${intent.recipient} declined the request.`);
-            return;
-          }
-          if (answer.status === 'expired') {
-            abandonWaitingRequest('expired');
-            failWith('The request expired before the invoice arrived.');
-            return;
-          }
-          await sleep(RELAY_POLL_INTERVAL_MS);
-          if (abandoned()) return;
-        }
-        abandonWaitingRequest('expired');
-        failWith('The recipient did not answer in time. Try again.');
+        await awaitAnswer(
+          {
+            recipient: intent.recipient,
+            asset: intent.asset,
+            amount: intent.amount,
+            recipientPubkey,
+            requestId: request.requestId,
+            notBeforeSec,
+          },
+          relay,
+          Date.now() + RELAY_ANSWER_TIMEOUT_MS,
+          abandoned,
+        );
       } catch (cause) {
         if (abandoned()) return;
         console.log(
@@ -307,7 +364,74 @@ export function usePaymentFlow() {
         failWith('The invoice request failed. Try again.');
       }
     },
-    [abandonWaitingRequest, decodeInvoice, ensureRelay, enterStage, failWith, wallet?.nodePubkey],
+    [abandonWaitingRequest, awaitAnswer, ensureRelay, enterStage, failWith, wallet?.nodePubkey],
+  );
+
+  /**
+   * Reopens an outgoing Nostr request after the app was killed. It never
+   * creates a request and never submits: review still needs the user's
+   * Confirm, and a payment that was already submitted is only checked.
+   */
+  const resume = useCallback(
+    async (target: OutgoingResume) => {
+      contextRef.current = {
+        recipient: target.recipient,
+        amount: target.amountUsd,
+        canCheckStatus: false,
+      };
+      setBalanceWarning(null);
+      paymentHashRef.current = null;
+      const run = ++requestRunRef.current;
+      const abandoned = () => run !== requestRunRef.current || !mountedRef.current;
+      enterStage('requesting');
+      setNote(null);
+      const round = {
+        recipient: target.recipient,
+        asset: ASSET.ticker,
+        amount: target.amountUsd,
+        recipientPubkey: target.recipientNodePubkey,
+        requestId: target.requestId,
+        // The request was sent one TTL before it expires.
+        notBeforeSec: Math.floor((target.expiresAt - INVOICE_REQUEST_TTL_MS) / 1000) - INVOICE_CLOCK_SKEW_SEC,
+      };
+      try {
+        if (target.kind === 'waiting') {
+          const relay = await ensureRelay();
+          await awaitAnswer(round, relay, target.expiresAt - REQUEST_SAFETY_MARGIN_MS, abandoned);
+          return;
+        }
+        if (target.invoice === null) {
+          failWith('This payment can no longer be resumed. Nothing was paid.');
+          return;
+        }
+        if (target.kind === 'review') {
+          await reviewInvoice({ ...round, invoice: target.invoice }, abandoned);
+          return;
+        }
+        const decoded = await decodeInvoice(target.invoice).catch(() => null);
+        if (abandoned()) return;
+        const paymentHash = decoded?.paymentHash ?? target.paymentHash;
+        setProposal({
+          ...round,
+          invoice: target.invoice,
+          expected: {
+            payeePubkey: target.recipientNodePubkey,
+            assetAmountBaseUnits: wholeToBaseUnits(target.amountUsd),
+          },
+          paymentHash,
+        });
+        paymentWalletRef.current = walletRef.current?.nodePubkey ?? 'unavailable';
+        paymentHashRef.current = paymentHash;
+        contextRef.current = { ...contextRef.current, canCheckStatus: paymentHash !== null };
+        resumeCheckPendingRef.current = paymentHash !== null;
+        enterStage('unknown');
+      } catch (cause) {
+        if (abandoned()) return;
+        console.log('[metevo] resume failed:', cause instanceof Error ? cause.message : 'unknown');
+        failWith('This payment could not be resumed. Nothing was resent.');
+      }
+    },
+    [awaitAnswer, decodeInvoice, ensureRelay, enterStage, failWith, reviewInvoice],
   );
 
   const confirm = useCallback(async () => {
@@ -449,6 +573,9 @@ export function usePaymentFlow() {
         return;
       }
       if (status === 'failed') {
+        if (proposal !== null && isNostrTransport()) {
+          void getInvoiceService().markFailed(proposal.requestId);
+        }
         if (mountedRef.current && stageRef.current === 'unknown') {
           enterStage('failed');
         }
@@ -477,6 +604,13 @@ export function usePaymentFlow() {
     return () => clearInterval(timer);
   }, [stage, checkStatus]);
 
+  useEffect(() => {
+    if (stage === 'unknown' && proposal !== null && resumeCheckPendingRef.current) {
+      resumeCheckPendingRef.current = false;
+      void checkStatus();
+    }
+  }, [stage, proposal, checkStatus]);
+
   const cancel = useCallback(() => {
     if (!canCancelPaymentStage(stageRef.current)) {
       // An authorizing or submitted payment is never silently discarded;
@@ -500,12 +634,13 @@ export function usePaymentFlow() {
       balanceWarning,
       watcher,
       start,
+      resume,
       confirm,
       cancel,
       checkStatus,
       checkingStatus,
       canCheckStatus: stage === 'unknown' && paymentHashRef.current !== null,
     }),
-    [stage, proposal, note, balanceWarning, watcher, start, confirm, cancel, checkStatus, checkingStatus],
+    [stage, proposal, note, balanceWarning, watcher, start, resume, confirm, cancel, checkStatus, checkingStatus],
   );
 }
