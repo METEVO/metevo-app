@@ -60,7 +60,7 @@ execFileSync(
     APP_PACKAGE,
     'sh',
     '-c',
-    `umask 077; cp ${REMOTE_TMP_PATH} files/${DEVICE_FILE_NAME}`,
+    `'umask 077; cp ${REMOTE_TMP_PATH} files/${DEVICE_FILE_NAME}'`,
   ],
   { stdio: 'inherit' },
 );
