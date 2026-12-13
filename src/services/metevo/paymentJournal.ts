@@ -1,5 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
+import { ASSET } from '../../config/asset';
+
 /**
  * On-device journal of settled payments, the data behind History and
  * Spending. It only knows payments this phone saw settle: the node's own
@@ -18,9 +20,11 @@ export interface JournalEntry {
   channel: PaymentChannel;
   settledAt: string;
   demo: boolean;
+  /** Absent on entries written before the asset was recorded: the legacy regtest asset. */
+  assetId?: string;
 }
 
-export type NewJournalEntry = Omit<JournalEntry, 'id' | 'settledAt'>;
+export type NewJournalEntry = Omit<JournalEntry, 'id' | 'settledAt' | 'assetId'>;
 
 export interface SpendingTotals {
   sentUsdm: number;
@@ -57,7 +61,8 @@ function isJournalEntry(value: unknown): value is JournalEntry {
     (entry.channel === 'remote' || entry.channel === 'in-person') &&
     typeof entry.settledAt === 'string' &&
     !Number.isNaN(Date.parse(entry.settledAt)) &&
-    typeof entry.demo === 'boolean'
+    typeof entry.demo === 'boolean' &&
+    (entry.assetId === undefined || typeof entry.assetId === 'string')
   );
 }
 
@@ -76,6 +81,17 @@ export function parseJournal(raw: string): JournalEntry[] {
   } catch {
     return [];
   }
+}
+
+/** With no active asset id configured every entry stays visible; otherwise legacy entries (no asset id) are hidden. */
+export function entriesForAsset(
+  entries: JournalEntry[],
+  activeAssetId: string | null = ASSET.assetId,
+): JournalEntry[] {
+  if (activeAssetId === null) {
+    return entries;
+  }
+  return entries.filter((entry) => entry.assetId === activeAssetId);
 }
 
 export function appendEntry(
@@ -101,11 +117,13 @@ function totalsSince(entries: JournalEntry[], since: number): SpendingTotals {
 export function summarizeSpending(
   entries: JournalEntry[],
   now: Date = new Date(),
+  activeAssetId: string | null = ASSET.assetId,
 ): SpendingSummary {
   const nowMs = now.getTime();
+  const active = entriesForAsset(entries, activeAssetId);
   return {
-    week: totalsSince(entries, nowMs - WEEK_MS),
-    month: totalsSince(entries, nowMs - MONTH_MS),
+    week: totalsSince(active, nowMs - WEEK_MS),
+    month: totalsSince(active, nowMs - MONTH_MS),
   };
 }
 
@@ -136,6 +154,7 @@ let pendingWrite: Promise<void> = Promise.resolve();
 export function recordSettledPayment(
   entry: NewJournalEntry,
   now: Date = new Date(),
+  assetId: string | null = ASSET.assetId,
 ): Promise<void> {
   pendingWrite = pendingWrite.then(async () => {
     try {
@@ -170,6 +189,7 @@ export function recordSettledPayment(
           (keys.includes(entry.paymentKey) || current.some((item) => item.paymentKey === entry.paymentKey))) return;
       const next = appendEntry(current, {
         ...entry,
+        ...(assetId === null ? {} : { assetId }),
         id: entry.paymentKey ?? `${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
         settledAt: now.toISOString(),
       });

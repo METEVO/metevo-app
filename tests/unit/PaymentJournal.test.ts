@@ -2,6 +2,7 @@ import {
   JournalEntry,
   MAX_JOURNAL_ENTRIES,
   appendEntry,
+  entriesForAsset,
   listPayments,
   parseJournal,
   recordSettledPayment,
@@ -186,3 +187,58 @@ describe('journal messages', () => {
    await recordSettledPayment({ direction: 'sent', amountUsdm: 9, counterparty: null, channel: 'remote', demo: false, paymentKey: 'wallet:sent:after-io' });
    expect(mockFiles['/docs/payment-journal.json']).toBe(original);
  });
+
+describe('payment journal per asset', () => {
+  const ACTIVE = 'rgb:active-asset';
+  const LEGACY = entry({ id: 'legacy', amountUsdm: 100 });
+  const OTHER = entry({ id: 'other', amountUsdm: 50, assetId: 'rgb:regtest-asset' });
+  const CURRENT = entry({ id: 'current', amountUsdm: 7, assetId: ACTIVE });
+
+  beforeEach(() => {
+    mockFiles = {};
+  });
+
+  test('legacy entries without an asset id still parse', () => {
+    expect(parseJournal(JSON.stringify({ version: 2, entries: [LEGACY], paymentKeys: [] }))).toEqual([LEGACY]);
+  });
+
+  test('a non-string asset id is rejected as malformed', () => {
+    expect(parseJournal(JSON.stringify([{ ...LEGACY, assetId: 5 }]))).toEqual([]);
+  });
+
+  test('an active asset hides legacy and foreign entries', () => {
+    expect(entriesForAsset([LEGACY, OTHER, CURRENT], ACTIVE)).toEqual([CURRENT]);
+  });
+
+  test('without an active asset id every entry stays visible', () => {
+    expect(entriesForAsset([LEGACY, OTHER, CURRENT], null)).toHaveLength(3);
+  });
+
+  test('spending totals count only the active asset', () => {
+    const summary = summarizeSpending([LEGACY, OTHER, CURRENT], NOW, ACTIVE);
+    expect(summary.week).toEqual({ sentUsdm: 7, receivedUsdm: 0 });
+    expect(summary.month).toEqual({ sentUsdm: 7, receivedUsdm: 0 });
+  });
+
+  test('new entries record the asset id and keep legacy ones stored', async () => {
+    mockFiles['/docs/payment-journal.json'] = JSON.stringify({ version: 2, entries: [LEGACY], paymentKeys: [] });
+    await recordSettledPayment(
+      { direction: 'received', amountUsdm: 3, counterparty: null, channel: 'remote', demo: false, paymentKey: 'k:asset' },
+      NOW,
+      ACTIVE,
+    );
+    const stored = await listPayments();
+    expect(stored).toHaveLength(2);
+    expect(stored.find((item) => item.paymentKey === 'k:asset')?.assetId).toBe(ACTIVE);
+    expect(stored.find((item) => item.id === 'legacy')?.assetId).toBeUndefined();
+  });
+
+  test('no asset id is written when none is configured', async () => {
+    await recordSettledPayment(
+      { direction: 'sent', amountUsdm: 3, counterparty: null, channel: 'remote', demo: false, paymentKey: 'k:none' },
+      NOW,
+      null,
+    );
+    expect((await listPayments())[0]).not.toHaveProperty('assetId');
+  });
+});

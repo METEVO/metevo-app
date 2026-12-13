@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
-import { JournalEntry, listPayments } from '../services/metevo/paymentJournal';
+import { JournalEntry, entriesForAsset, listPayments } from '../services/metevo/paymentJournal';
 
-/** The journal as it is when the card opens; null while it loads. */
+/** The active asset's journal as it is when the card opens; null while it loads. */
 export function usePaymentJournal(): JournalEntry[] | null {
   const [entries, setEntries] = useState<JournalEntry[] | null>(null);
 
@@ -10,7 +10,7 @@ export function usePaymentJournal(): JournalEntry[] | null {
     let alive = true;
     void listPayments().then((loaded) => {
       if (alive) {
-        setEntries(loaded);
+        setEntries(entriesForAsset(loaded));
       }
     });
     return () => {
