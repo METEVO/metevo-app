@@ -23,6 +23,8 @@ export const MAX_PUBLISH_RELAYS = 5;
 const MAX_OWN_CONTACT_RELAYS = 3;
 /** How far back the live subscription looks, so a request sent while the app was closed still arrives. */
 const SUBSCRIBE_LOOKBACK_SECONDS = 24 * 3600;
+export const RESUBSCRIBE_BACKOFF_MS = [5_000, 15_000, 30_000];
+export const REFRESH_MIN_AGE_MS = 60_000;
 
 export const NO_NOSTR_CONTACT_MESSAGE =
   'This contact was shared before Nostr. Ask them to share their contact again.';
@@ -70,6 +72,8 @@ export interface InvoiceService {
   markPaidAndSendReceipt(requestId: string, paymentHash: string | null): Promise<void>;
   /** Payer: paying -> failed. Never throws. */
   markFailed(requestId: string): Promise<void>;
+  /** Reopens the subscription when the last (re)subscription is older than REFRESH_MIN_AGE_MS. */
+  refresh(): void;
   stop(): void;
 }
 
@@ -84,6 +88,11 @@ function log(message: string): void {
 export function createInvoiceService(deps: InvoiceServiceDeps): InvoiceService {
   let started: Promise<NostrIdentity> | null = null;
   let unsubscribe: (() => void) | null = null;
+  let subscribedAt = 0;
+  let subscriptionGeneration = 0;
+  let closedAttempts = 0;
+  let resubscribeTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeSubscription: { identity: NostrIdentity; sinceSeconds: number } | null = null;
 
   async function publishMessage(
     identity: NostrIdentity,
@@ -116,19 +125,23 @@ export function createInvoiceService(deps: InvoiceServiceDeps): InvoiceService {
 
   async function applyRequest(received: ReceivedInvoiceMessage, own: NostrIdentity): Promise<void> {
     const { message, senderNostrPubkey } = received;
-    if (message.type !== 'request' || senderNostrPubkey === own.publicKey) {
+    if (message.type !== 'request') {
+      return;
+    }
+    if (senderNostrPubkey === own.publicKey) {
+      log('gift wrap ignored: sent by this device');
       return;
     }
     if (isExpired(message, deps.now())) {
+      log('gift wrap ignored: expired');
       return;
     }
     if ((await deps.findContactByNostrPubkey(senderNostrPubkey)) === null) {
+      log(`gift wrap ignored: not a contact (${senderNostrPubkey.slice(0, 8)})`);
       return;
     }
-    if ((await deps.store.get(message.requestId)) !== null) {
-      return;
-    }
-    if (!(await deps.store.markRumorSeen(received.rumorId))) {
+    if ((await deps.store.get(message.requestId)) !== null || !(await deps.store.markRumorSeen(received.rumorId))) {
+      log('gift wrap ignored: duplicate');
       return;
     }
     await deps.store.save({
@@ -233,25 +246,68 @@ export function createInvoiceService(deps: InvoiceServiceDeps): InvoiceService {
   async function handleEvent(event: Parameters<GiftWrapCodec['unwrap']>[0], own: NostrIdentity): Promise<void> {
     const received = deps.codec.unwrap(event, own.secretKey);
     if (received === null) {
+      log('gift wrap ignored: unreadable or not for us');
       return;
     }
+    log(`gift wrap received (${received.message.type})`);
     await applyRequest(received, own);
     await applyAnswer(received, own);
     await applyReceipt(received, own);
+  }
+
+  function subscribe(): void {
+    if (activeSubscription === null) {
+      return;
+    }
+    const { identity, sinceSeconds } = activeSubscription;
+    const generation = ++subscriptionGeneration;
+    subscribedAt = deps.now();
+    unsubscribe = deps.pool.subscribeGiftWraps({
+      publicKey: identity.publicKey,
+      relays: deps.relays,
+      sinceSeconds,
+      onEvent: (event) => {
+        closedAttempts = 0;
+        handleEvent(event, identity).catch(() => log('could not process an incoming event'));
+      },
+      onClose: (reasons) => {
+        if (generation === subscriptionGeneration) {
+          log(`subscription closed: ${reasons.join(', ')}`);
+          scheduleResubscribe();
+        }
+      },
+    });
+    log(`subscribed to ${deps.relays.length} relays`);
+  }
+
+  function closeSubscription(): void {
+    subscriptionGeneration += 1;
+    unsubscribe?.();
+    unsubscribe = null;
+    if (resubscribeTimer !== null) {
+      clearTimeout(resubscribeTimer);
+      resubscribeTimer = null;
+    }
+  }
+
+  function scheduleResubscribe(): void {
+    const delay = RESUBSCRIBE_BACKOFF_MS[Math.min(closedAttempts, RESUBSCRIBE_BACKOFF_MS.length - 1)];
+    closedAttempts += 1;
+    resubscribeTimer = setTimeout(() => {
+      resubscribeTimer = null;
+      subscribe();
+    }, delay);
   }
 
   function ensureStarted(): Promise<NostrIdentity> {
     started ??= (async () => {
       deps.prepare();
       const identity = await deps.loadIdentity();
-      unsubscribe = deps.pool.subscribeGiftWraps({
-        publicKey: identity.publicKey,
-        relays: deps.relays,
+      activeSubscription = {
+        identity,
         sinceSeconds: Math.floor(deps.now() / 1000) - SUBSCRIBE_LOOKBACK_SECONDS,
-        onEvent: (event) => {
-          handleEvent(event, identity).catch(() => log('could not process an incoming event'));
-        },
-      });
+      };
+      subscribe();
       await deps.outbox.flush().catch(() => undefined);
       return identity;
     })().catch((cause) => {
@@ -439,9 +495,18 @@ export function createInvoiceService(deps: InvoiceServiceDeps): InvoiceService {
       await deps.store.transition(requestId, 'failed').catch(() => undefined);
     },
 
+    refresh() {
+      if (activeSubscription === null || deps.now() - subscribedAt < REFRESH_MIN_AGE_MS) {
+        return;
+      }
+      closeSubscription();
+      subscribe();
+    },
+
     stop() {
-      unsubscribe?.();
-      unsubscribe = null;
+      closeSubscription();
+      activeSubscription = null;
+      closedAttempts = 0;
       started = null;
     },
   };

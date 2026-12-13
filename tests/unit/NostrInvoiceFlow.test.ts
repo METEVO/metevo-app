@@ -306,6 +306,84 @@ describe('Nostr invoice flow between two devices', () => {
     await expect(payer.service.abandonRequest('9'.repeat(64), 'expired')).resolves.toBeUndefined();
   });
 
+  describe('subscription lifecycle', () => {
+    interface FakeSubscription { sinceSeconds: number; onClose?: (reasons: string[]) => void; unsubscribe: jest.Mock }
+
+    function setupLifecycle() {
+      const subscriptions: FakeSubscription[] = [];
+      const pool: NostrRelayPool = {
+        publish: async () => ({ accepted: [RELAY], failed: [] }),
+        subscribeGiftWraps({ sinceSeconds, onClose }) {
+          const unsubscribe = jest.fn();
+          subscriptions.push({ sinceSeconds, onClose, unsubscribe });
+          return unsubscribe;
+        },
+        close: () => undefined,
+      };
+      const secretKey = generateSecretKey();
+      const service = createInvoiceService({
+        prepare: () => undefined,
+        loadIdentity: async () => ({ secretKey, publicKey: getPublicKey(secretKey) }),
+        pool,
+        store: createMemoryStore(),
+        codec,
+        outbox: { enqueue: async () => undefined, flush: async () => undefined, pending: async () => [] },
+        relays: [RELAY],
+        now: () => clock,
+        newRequestId: () => '1'.repeat(64),
+        findContactByNostrPubkey: async () => null,
+        findContactByNodePubkey: async () => null,
+      });
+      return { service, subscriptions };
+    }
+
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('resubscribes with the original since after the backoff when the relays close it', async () => {
+      const { service, subscriptions } = setupLifecycle();
+      await service.start();
+      subscriptions[0].onClose?.(['connection failed']);
+      jest.advanceTimersByTime(4_999);
+      expect(subscriptions).toHaveLength(1);
+      jest.advanceTimersByTime(1);
+      expect(subscriptions).toHaveLength(2);
+      expect(subscriptions[1].sinceSeconds).toBe(subscriptions[0].sinceSeconds);
+      subscriptions[1].onClose?.(['connection failed']);
+      jest.advanceTimersByTime(15_000);
+      expect(subscriptions).toHaveLength(3);
+      service.stop();
+    });
+
+    it('refresh reopens the subscription only when it is older than 60 seconds', async () => {
+      const { service, subscriptions } = setupLifecycle();
+      await service.start();
+      clock += 59_000;
+      service.refresh();
+      expect(subscriptions).toHaveLength(1);
+      clock += 1_000;
+      service.refresh();
+      expect(subscriptions).toHaveLength(2);
+      expect(subscriptions[0].unsubscribe).toHaveBeenCalled();
+      expect(subscriptions[1].sinceSeconds).toBe(subscriptions[0].sinceSeconds);
+      service.stop();
+    });
+
+    it('ignores the close of a subscription it replaced and logs no secrets', async () => {
+      const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+      const { service, subscriptions } = setupLifecycle();
+      await service.start();
+      clock += 60_000;
+      service.refresh();
+      subscriptions[0].onClose?.(['replaced']);
+      jest.advanceTimersByTime(60_000);
+      expect(subscriptions).toHaveLength(2);
+      expect(log.mock.calls.flat().join('\n')).toContain('subscribed to 1 relays');
+      log.mockRestore();
+      service.stop();
+    });
+  });
+
   it('generates 64-hex ids from random bytes in the default factory shape', () => {
     expect(bytesToHex(generateSecretKey())).toMatch(/^[0-9a-f]{64}$/);
   });

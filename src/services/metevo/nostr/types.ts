@@ -75,6 +75,8 @@ export interface NostrRelayPool {
     relays: string[];
     sinceSeconds: number;
     onEvent: (event: NostrEvent) => void;
+    /** Called when the subscription ended on its own (every relay closed it). */
+    onClose?: (reasons: string[]) => void;
   }): () => void;
   close(): void;
 }

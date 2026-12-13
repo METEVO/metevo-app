@@ -21,7 +21,7 @@ const PUBKEY = 'ab'.repeat(32);
 function fakeBackend(behaviour: Record<string, 'ok' | 'fail' | 'hang' | 'fail-once'>) {
   const calls: string[][] = [];
   const failedOnce = new Set<string>();
-  const subscriptions: Array<{ filter: unknown; onevent: (e: NostrEvent) => void; close: jest.Mock }> = [];
+  const subscriptions: Array<{ filter: unknown; onevent: (e: NostrEvent) => void; onclose?: (reasons: Array<{ url: string; reason: string }>) => void; close: jest.Mock }> = [];
   const backend: RelayPoolBackend = {
     publish: (relays) => {
       calls.push(relays);
@@ -36,7 +36,7 @@ function fakeBackend(behaviour: Record<string, 'ok' | 'fail' | 'hang' | 'fail-on
     },
     subscribeMany: (_relays, filter, params) => {
       const close = jest.fn();
-      subscriptions.push({ filter, onevent: params.onevent, close });
+      subscriptions.push({ filter, onevent: params.onevent, onclose: params.onclose, close });
       return { close };
     },
     destroy: jest.fn(),
@@ -114,4 +114,13 @@ test('outbox keeps events no relay accepted and drops delivered ones', async () 
   publish.mockResolvedValueOnce({ accepted: ['wss://a'], failed: [] });
   await outbox.flush();
   expect(await outbox.pending()).toEqual([]);
+});
+
+test('gift wrap subscription passes the close callback through to the backend', () => {
+  const { backend, subscriptions } = fakeBackend({});
+  const pool = createNostrRelayPool({ createBackend: () => backend });
+  const onClose = jest.fn();
+  pool.subscribeGiftWraps({ publicKey: PUBKEY, relays: ['wss://a'], sinceSeconds: 1_000_000, onEvent: jest.fn(), onClose });
+  subscriptions[0].onclose?.([{ url: 'wss://a', reason: 'closed by caller' }]);
+  expect(onClose).toHaveBeenCalledWith(['wss://a: closed by caller']);
 });

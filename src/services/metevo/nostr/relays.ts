@@ -8,6 +8,8 @@ export const RELAY_PUBLISH_TIMEOUT_MS = 6000;
 /** NIP-59 randomizes gift wrap created_at up to two days into the past. */
 export const GIFT_WRAP_BACKDATE_SECONDS = 2 * 24 * 3600;
 const GIFT_WRAP_KIND = 1059;
+// SimplePool's enableReconnect is left off: on reconnect it moves filter.since to the last event time and
+// drops older events, which discards gift wraps whose created_at is randomized into the past.
 
 /** The slice of SimplePool this module uses, so tests can inject a fake. */
 export interface RelayPoolBackend {
@@ -15,7 +17,7 @@ export interface RelayPoolBackend {
   subscribeMany(
     relays: string[],
     filter: Filter,
-    params: { onevent: (event: NostrEvent) => void },
+    params: { onevent: (event: NostrEvent) => void; onclose?: (reasons: Array<{ url: string; reason: string }>) => void },
   ): { close: (reason?: string) => void };
   destroy(): void;
 }
@@ -36,7 +38,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 export function createNostrRelayPool(options: NostrRelayPoolOptions = {}): NostrRelayPool {
-  const backend = (options.createBackend ?? (() => new SimplePool({ enablePing: true, enableReconnect: true })))();
+  const backend = (options.createBackend ?? (() => new SimplePool({ enablePing: true })))();
   const timeoutMs = options.publishTimeoutMs ?? RELAY_PUBLISH_TIMEOUT_MS;
 
   async function publishOnce(event: NostrEvent, relays: string[]): Promise<PublishResult> {
@@ -64,7 +66,7 @@ export function createNostrRelayPool(options: NostrRelayPoolOptions = {}): Nostr
       };
     },
 
-    subscribeGiftWraps({ publicKey, relays, sinceSeconds, onEvent }) {
+    subscribeGiftWraps({ publicKey, relays, sinceSeconds, onEvent, onClose }) {
       const subscription = backend.subscribeMany(
         relays,
         {
@@ -72,7 +74,10 @@ export function createNostrRelayPool(options: NostrRelayPoolOptions = {}): Nostr
           '#p': [publicKey],
           since: Math.max(0, sinceSeconds - GIFT_WRAP_BACKDATE_SECONDS),
         },
-        { onevent: onEvent },
+        {
+          onevent: onEvent,
+          onclose: onClose && ((closes) => onClose(closes.map(({ url, reason }) => `${url}: ${reason}`))),
+        },
       );
       return () => subscription.close('unsubscribed');
     },

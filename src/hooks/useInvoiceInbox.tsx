@@ -16,7 +16,7 @@ import {
   MetevoLspError,
 } from '../services/metevo/lsp-api';
 import { createLspInvoiceInbox } from '../services/metevo/invoiceRelay';
-import { createNostrInvoiceInbox, isNostrTransport } from '../services/metevo/nostr/invoiceService';
+import { createNostrInvoiceInbox, getInvoiceService, isNostrTransport } from '../services/metevo/nostr/invoiceService';
 import type { InvoiceInbox } from '../services/metevo/nostr/types';
 import { loadRelayClient, relayAvailable } from '../services/metevo/relayClient';
 import { dismissInboxRequest } from '../utils/backActionStack';
@@ -99,6 +99,9 @@ export function InvoiceInboxProvider({
         return;
       }
       try {
+        if (isNostrTransport()) {
+          getInvoiceService().refresh();
+        }
         const inbox = await (await resolveInvoiceInbox()).list(nodePubkey);
         if (cancelled) {
           return;
