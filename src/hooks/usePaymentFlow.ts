@@ -132,6 +132,8 @@ export function usePaymentFlow() {
   /** Bumped by cancel: a request loop from an abandoned attempt stops and
    * never reopens an old proposal. */
   const requestRunRef = useRef(0);
+  /** The relayed request the payer is waiting on; cleared once it is answered or abandoned. */
+  const waitingRequestRef = useRef<{ requestId: string; relay: InvoiceRelay } | null>(null);
   /** The balance refreshes while a card is open (settlement, polling). Read
    * through a ref so a new value never recreates `start`: the card's effect
    * would re-run it and ask the recipient for a second invoice. */
@@ -168,6 +170,14 @@ export function usePaymentFlow() {
     },
     [enterStage],
   );
+
+  const abandonWaitingRequest = useCallback((reason: 'expired' | 'declined') => {
+    const waiting = waitingRequestRef.current;
+    waitingRequestRef.current = null;
+    if (waiting !== null) {
+      void waiting.relay.abandonRequest?.(waiting.requestId, reason)?.catch(() => undefined);
+    }
+  }, []);
 
   /** Back to review without repeating its spoken line: only the reason is read. */
   const backToReview = useCallback((note: string) => {
@@ -231,11 +241,13 @@ export function usePaymentFlow() {
           amountUsd: intent.amount,
         });
         if (abandoned()) return;
+        waitingRequestRef.current = { requestId: request.requestId, relay };
         const deadline = Date.now() + RELAY_ANSWER_TIMEOUT_MS;
         while (Date.now() < deadline) {
           const answer = await relay.pollResponse(request.requestId);
           if (abandoned()) return;
           if (answer.status === 'delivered') {
+            waitingRequestRef.current = null;
             const expected: ReviewedPayment = {
               // In mock mode the "recipient" is a label, not a node.
               payeePubkey: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock' ? null : recipientPubkey,
@@ -271,16 +283,19 @@ export function usePaymentFlow() {
             return;
           }
           if (answer.status === 'declined') {
+            waitingRequestRef.current = null;
             failWith(`${intent.recipient} declined the request.`);
             return;
           }
           if (answer.status === 'expired') {
+            abandonWaitingRequest('expired');
             failWith('The request expired before the invoice arrived.');
             return;
           }
           await sleep(RELAY_POLL_INTERVAL_MS);
           if (abandoned()) return;
         }
+        abandonWaitingRequest('expired');
         failWith('The recipient did not answer in time. Try again.');
       } catch (cause) {
         if (abandoned()) return;
@@ -288,10 +303,11 @@ export function usePaymentFlow() {
           '[metevo] invoice relay failed:',
           cause instanceof Error ? cause.message : 'unknown',
         );
+        abandonWaitingRequest('expired');
         failWith('The invoice request failed. Try again.');
       }
     },
-    [decodeInvoice, ensureRelay, enterStage, failWith, wallet?.nodePubkey],
+    [abandonWaitingRequest, decodeInvoice, ensureRelay, enterStage, failWith, wallet?.nodePubkey],
   );
 
   const confirm = useCallback(async () => {
@@ -467,11 +483,14 @@ export function usePaymentFlow() {
       // the authorization or watcher keeps running to its outcome.
       return;
     }
+    if (stageRef.current === 'requesting') {
+      abandonWaitingRequest('declined');
+    }
     requestRunRef.current += 1;
     enterStage('idle');
     setProposal(null);
     setNote(null);
-  }, [enterStage]);
+  }, [abandonWaitingRequest, enterStage]);
 
   return useMemo(
     () => ({

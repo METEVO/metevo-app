@@ -20,6 +20,7 @@ import { createNostrInvoiceInbox, isNostrTransport } from '../services/metevo/no
 import type { InvoiceInbox } from '../services/metevo/nostr/types';
 import { loadRelayClient, relayAvailable } from '../services/metevo/relayClient';
 import { dismissInboxRequest } from '../utils/backActionStack';
+import { reconcilePending } from '../utils/invoiceRequestLifetime';
 
 /**
  * The recipient's side of the invoice relay: while the wallet is open, the
@@ -42,6 +43,12 @@ interface InvoiceInboxState {
   error: string | null;
   accept(requestId: string, invoice: string, paymentHash: string | null): Promise<void>;
   decline(): Promise<void>;
+  /** The request that left the inbox (expired or withdrawn by the payer) while its card was open. */
+  closedRequestId: string | null;
+  /** Whether the request can still be answered; asked right before the node creates an invoice. */
+  isOpen(requestId: string, expiresAt: number): Promise<boolean>;
+  /** Marks the request the card is answering, so a poll never swaps it out underneath. */
+  setBusyRequest(requestId: string | null): void;
   /** Stops showing the given request (or the current one when omitted). */
   dismiss(requestId?: string): void;
 }
@@ -69,7 +76,11 @@ export function InvoiceInboxProvider({
 }) {
   const [pending, setPending] = useState<InvoiceInboxRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [closedRequestId, setClosedRequestId] = useState<string | null>(null);
   const handledRef = useRef<Set<string>>(new Set());
+  const busyRequestRef = useRef<string | null>(null);
+  const pendingRef = useRef<InvoiceInboxRequest | null>(null);
+  pendingRef.current = pending;
 
   // shortcut: in-app polling only, so a request arrives while the app is
   // open; add expo-notifications and a foreground service when wake-ups are
@@ -93,8 +104,20 @@ export function InvoiceInboxProvider({
           return;
         }
         const next = inbox.find((entry) => !handledRef.current.has(entry.requestId)) ?? null;
+        const listedIds = inbox.map((entry) => entry.requestId);
+        const shown = pendingRef.current;
         if (next === null) {
-          setPending(null);
+          const { pending: kept, closedRequestId: closed } = reconcilePending(
+            shown,
+            listedIds,
+            busyRequestRef.current,
+            null,
+          );
+          if (closed !== null) {
+            handledRef.current.add(closed);
+            setClosedRequestId(closed);
+          }
+          setPending(kept);
           setError(null);
           return;
         }
@@ -105,17 +128,19 @@ export function InvoiceInboxProvider({
         if (cancelled) {
           return;
         }
-        setPending((current) => {
-          // Never swap the card under the user's finger: keep the request
-          // that is already on screen while the relay still lists it.
-          if (
-            current !== null &&
-            inbox.some((entry) => entry.requestId === current.requestId)
-          ) {
-            return current;
-          }
-          return next === null ? null : { ...next, senderName: sender?.name ?? null };
-        });
+        // Never swap the card under the user's finger: keep the request that
+        // is already on screen while the relay still lists it or it is being answered.
+        const reconciled = reconcilePending(
+          pendingRef.current,
+          listedIds,
+          busyRequestRef.current,
+          { ...next, senderName: sender?.name ?? null },
+        );
+        if (reconciled.closedRequestId !== null) {
+          handledRef.current.add(reconciled.closedRequestId);
+          setClosedRequestId(reconciled.closedRequestId);
+        }
+        setPending(reconciled.pending);
         setError(null);
       } catch (cause) {
         if (!cancelled) {
@@ -183,13 +208,23 @@ export function InvoiceInboxProvider({
     setError(null);
   }, [pending, nodePubkey]);
 
+  const isOpen = useCallback(
+    async (requestId: string, expiresAt: number) =>
+      (await resolveInvoiceInbox()).isRequestOpen(requestId, expiresAt),
+    [],
+  );
+
+  const setBusyRequest = useCallback((requestId: string | null) => {
+    busyRequestRef.current = requestId;
+  }, []);
+
   const dismiss = useCallback((requestId?: string) => {
     setPending((current) => dismissInboxRequest(current, handledRef.current, requestId));
   }, []);
 
   const value = useMemo(
-    () => ({ pending, error, accept, decline, dismiss }),
-    [pending, error, accept, decline, dismiss],
+    () => ({ pending, error, closedRequestId, isOpen, setBusyRequest, accept, decline, dismiss }),
+    [pending, error, closedRequestId, isOpen, setBusyRequest, accept, decline, dismiss],
   );
 
   return (
