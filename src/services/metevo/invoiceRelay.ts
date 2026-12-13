@@ -1,3 +1,4 @@
+import type { InvoiceInbox } from './nostr/types';
 import {
   MetevoInvoiceRelayResponse,
   MetevoInvoiceRequestResult,
@@ -48,6 +49,14 @@ export function createLspInvoiceRelay(client: MetevoLspClient): InvoiceRelay {
     async pollResponse(requestId) {
       return client.pollInvoiceResponse(requestId);
     },
+  };
+}
+
+/** Recipient side of the LSP relay: the same calls the inbox hook always made. */
+export function createLspInvoiceInbox(client: MetevoLspClient): InvoiceInbox {
+  return {
+    list: (nodePubkey) => client.listInvoiceInbox(nodePubkey),
+    answer: (params) => client.answerInvoiceRequest(params),
   };
 }
 
