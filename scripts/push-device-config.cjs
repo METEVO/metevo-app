@@ -47,27 +47,31 @@ try {
   process.exit(1);
 }
 
-execFileSync(adbBinary, [...adbDeviceArgs, 'push', sourcePath, REMOTE_TMP_PATH], { stdio: 'inherit' });
-execFileSync(adbBinary, [...adbDeviceArgs, 'shell', 'run-as', APP_PACKAGE, 'mkdir', '-p', 'files'], {
-  stdio: 'inherit',
-});
-execFileSync(
-  adbBinary,
-  [
-    ...adbDeviceArgs,
-    'shell',
-    'run-as',
-    APP_PACKAGE,
-    'sh',
-    '-c',
-    `'umask 077; cp ${REMOTE_TMP_PATH} files/${DEVICE_FILE_NAME}'`,
-  ],
-  { stdio: 'inherit' },
-);
-// The config holds live credentials: never leave a copy in shared /data/local/tmp.
-execFileSync(adbBinary, [...adbDeviceArgs, 'shell', 'rm', '-f', REMOTE_TMP_PATH], {
-  stdio: 'inherit',
-});
+try {
+  execFileSync(adbBinary, [...adbDeviceArgs, 'push', sourcePath, REMOTE_TMP_PATH], { stdio: 'inherit' });
+  execFileSync(adbBinary, [...adbDeviceArgs, 'shell', 'run-as', APP_PACKAGE, 'mkdir', '-p', 'files'], {
+    stdio: 'inherit',
+  });
+  execFileSync(
+    adbBinary,
+    [
+      ...adbDeviceArgs,
+      'shell',
+      'run-as',
+      APP_PACKAGE,
+      'sh',
+      '-c',
+      `'umask 077; cp ${REMOTE_TMP_PATH} files/${DEVICE_FILE_NAME}'`,
+    ],
+    { stdio: 'inherit' },
+  );
+} finally {
+  // The config holds live credentials: never leave a copy in shared /data/local/tmp,
+  // even when `run-as` or the copy fails.
+  execFileSync(adbBinary, [...adbDeviceArgs, 'shell', 'rm', '-f', REMOTE_TMP_PATH], {
+    stdio: 'inherit',
+  });
+}
 
 console.log(
   `Config provisioned into ${APP_PACKAGE} internal storage.\n` +
