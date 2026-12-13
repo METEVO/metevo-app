@@ -668,6 +668,14 @@ async function connectPeer({ peerUri }) {
   await connectLspPeerIdempotent(requireOpenWallet().account, peerUri)
 }
 
+async function whitelistSwap({ swapstring }) {
+  const account = requireOpenWallet().account
+  if (typeof account.taker !== 'function') {
+    throw new PaymentValidationError('this node cannot authorize a swap')
+  }
+  await account.taker({ swapstring })
+}
+
 async function vssBackup({ reason } = {}) {
   return triggerVssBackup(reason ?? 'explicit')
 }
@@ -716,6 +724,7 @@ const handlers = {
   createUsdmInvoice,
   hasUsableChannelWith: checkUsableChannelWith,
   connectPeer,
+  whitelistSwap,
   vssBackup,
   vssStatus,
   vssClearFence,

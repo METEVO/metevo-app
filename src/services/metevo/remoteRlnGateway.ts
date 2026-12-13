@@ -242,6 +242,10 @@ export function createRemoteRlnWalletSessionGateway(
       await openClient().connectPeer(peerUri);
     },
 
+    async whitelistSwap(swapstring) {
+      await openClient().whitelistSwap(swapstring);
+    },
+
     async shutdown() {
       client = null;
       usdmAssetId = null;

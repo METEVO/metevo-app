@@ -74,6 +74,8 @@ export interface WalletSession {
   hasUsableChannelWith(peerPubkey: string): Promise<boolean>;
   /** Opens the LDK peer session (pubkey@host:port) for a direct payment. */
   connectPeer(peerUri: string): Promise<void>;
+  /** Taker side of an atomic swap: authorize the exact swapstring on this node. */
+  whitelistSwap(swapstring: string): Promise<void>;
 }
 
 const WalletSessionContext = createContext<WalletSession | null>(null);
@@ -206,6 +208,17 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
     [withGateway],
   );
 
+  const whitelistSwap = useCallback(
+    async (swapstring: string) => {
+      const gateway = gatewayRef.current ?? (gatewayRef.current = createWalletSessionGateway());
+      if (gateway.whitelistSwap === undefined) {
+        throw new Error('this wallet cannot authorize a swap');
+      }
+      await gateway.whitelistSwap(swapstring);
+    },
+    [],
+  );
+
   const session = useMemo(
     () => ({
       language: 'english' as const,
@@ -226,6 +239,7 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
       createRgbReceiveInvoice,
       hasUsableChannelWith,
       connectPeer,
+      whitelistSwap,
     }),
     [
       theme,
@@ -245,6 +259,7 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
       createRgbReceiveInvoice,
       hasUsableChannelWith,
       connectPeer,
+      whitelistSwap,
     ],
   );
 

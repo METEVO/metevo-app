@@ -306,6 +306,9 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
     async connectPeer(peerUri) {
       await request('connectPeer', { peerUri });
     },
+    async whitelistSwap(swapstring) {
+      await request('whitelistSwap', { swapstring });
+    },
     async shutdown() {
       if (appStateSub !== null) {
         appStateSub.remove?.();
