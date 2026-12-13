@@ -25,6 +25,9 @@ import { formatSats, formatUsdmBalance, usdmBaseUnitsToUsd } from '../utils/bala
 import { archiveRecording } from '../utils/recordingArchive';
 import { pendingHomeEvent } from '../utils/pendingHomeEvent';
 import { resumePendingSettlements } from '../services/metevo/settlementRecorder';
+import { findContactByPubkey } from '../services/metevo/contacts';
+import { getInvoiceService, isNostrTransport } from '../services/metevo/nostr/invoiceService';
+import { prepareOutgoingResume } from '../services/metevo/nostr/resumeOutgoing';
 import type { IntentId } from '../types/intents';
 
 /**
@@ -127,6 +130,31 @@ function HomeShell({ session }: { session: WalletSession }) {
   // One arbiter for incoming invoice requests and shared contacts. Neither
   // an external link nor an inbox poll may replace an active task.
   const walletReady = !connecting && !nodeOffline && !channelProvisioning && session.errorMessage === null;
+
+  // Once per app start: a payment cut short by a killed app reopens on its
+  // card, unless the user or an incoming request already took the screen.
+  const resumeCheckedRef = useRef(false);
+  const currentIntentRef = useRef(intent);
+  currentIntentRef.current = intent;
+  useEffect(() => {
+    if (resumeCheckedRef.current || !walletReady || !isNostrTransport()) {
+      return;
+    }
+    if (intent !== null || voice.phase !== 'idle') {
+      return;
+    }
+    resumeCheckedRef.current = true;
+    void prepareOutgoingResume({
+      service: getInvoiceService(),
+      findContactNameByNodePubkey: async (nodePubkey) => (await findContactByPubkey(nodePubkey))?.name ?? null,
+      now: () => Date.now(),
+      activeAssetId: ASSET.assetId,
+    }).then((payload) => {
+      if (payload !== null && currentIntentRef.current === null) {
+        simulateIntent('send-usdm', payload);
+      }
+    });
+  }, [walletReady, intent, voice.phase, simulateIntent]);
   useEffect(() => {
     const pending = inbox.pending;
     const next = pendingHomeEvent({

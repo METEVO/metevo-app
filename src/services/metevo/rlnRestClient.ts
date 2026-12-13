@@ -135,6 +135,7 @@ export interface RlnDecodedInvoice {
   assetId: string | null;
   assetAmount: number | null;
   timestamp: number | null;
+  expirySec: number | null;
 }
 
 export interface RlnRestClient {
@@ -216,6 +217,7 @@ export function createRlnRestClient(config: RlnRestClientConfig): RlnRestClient 
           asset_id: z.string().nullable().optional(),
           asset_amount: z.number().int().nullable().optional(),
           timestamp: z.number().int().nullable().optional(),
+          expiry_sec: z.number().int().nullable().optional(),
         })
         .passthrough(),
       { invoice },
@@ -227,6 +229,7 @@ export function createRlnRestClient(config: RlnRestClientConfig): RlnRestClient 
       assetId: decoded.asset_id ?? null,
       assetAmount: decoded.asset_amount ?? null,
       timestamp: decoded.timestamp ?? null,
+      expirySec: decoded.expiry_sec ?? null,
     };
   }
 

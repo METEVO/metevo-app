@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { ASSET } from '../../config/asset';
 import { IntentId } from '../../types/intents';
 import { ContactsPanel } from '../contacts/ContactsPanel';
+import { getOwnNostrContactFields } from '../../services/metevo/nostr/invoiceService';
 import {
   MetevoTheme,
   useThemedStyles,
@@ -44,6 +45,11 @@ export interface IntentCardProps {
   onInterruptibleChange?: (interruptible: boolean) => void;
 }
 
+/** Contacts with this device's Nostr identity attached to the contact it shares (nostr transport only). */
+function ContactsCard(props: IntentCardProps) {
+  return <ContactsPanel onClearIntent={props.onClearIntent} getOwnNostrContactFields={getOwnNostrContactFields} />;
+}
+
 /** All known cards, registered by task content id. */
 const CARDS: Record<IntentId, React.ComponentType<IntentCardProps>> = {
   'send-usdm': SendPaymentCard,
@@ -52,7 +58,7 @@ const CARDS: Record<IntentId, React.ComponentType<IntentCardProps>> = {
   'read-transactions': ReadTransactionsCard,
   'read-spending-overview': ReadSpendingOverviewCard,
   'read-balance': ReadBalanceCard,
-  contacts: ContactsPanel,
+  contacts: ContactsCard,
   profile: ProfileCard,
   'import-contact': ImportContactCard,
   'invoice-request': InvoiceRequestCard,

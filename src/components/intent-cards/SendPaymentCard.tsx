@@ -24,6 +24,7 @@ import {
   parseVoicePaymentIntent,
 } from '../../services/metevo/paymentIntent';
 import { ASSET, formatAssetAmount } from '../../config/asset';
+import { OutgoingResume, parseResumePayload } from '../../services/metevo/nostr/resumeOutgoing';
 import { metevoDesignTokens } from '../../design/designTokens';
 import { layout, scale } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
@@ -42,7 +43,15 @@ export function SendPaymentCard(props: IntentCardProps) {
     () => parseVoicePaymentIntent(props.payload),
     [props.payload],
   );
-  const intent = voiceIntent ?? tapIntent;
+  const resume = useMemo(() => parseResumePayload(props.payload), [props.payload]);
+  const resumeIntent = useMemo<PaymentVoiceIntent | null>(
+    () =>
+      resume === null
+        ? null
+        : { action: 'pay', asset: ASSET.ticker.toUpperCase(), amount: resume.amountUsd, recipient: resume.recipient },
+    [resume],
+  );
+  const intent = resumeIntent ?? voiceIntent ?? tapIntent;
   const nfcStatus = useNfcStatus();
   const payInPerson =
     isLocalLinkNative() && nfcStatus === 'unsupported' ? undefined : () => setInPerson(true);
@@ -62,6 +71,7 @@ export function SendPaymentCard(props: IntentCardProps) {
   return (
     <RelaySendPaymentCard
       intent={intent}
+      resume={resume}
       {...props}
       onPayInPerson={payInPerson}
     />
@@ -219,7 +229,10 @@ function RelaySendPaymentCard({
   onClearIntent,
   onInterruptibleChange,
   onPayInPerson,
-}: { intent: PaymentVoiceIntent } & IntentCardProps & { onPayInPerson?: () => void }) {
+  resume: resumeTarget,
+}: { intent: PaymentVoiceIntent; resume: OutgoingResume | null } & IntentCardProps & {
+  onPayInPerson?: () => void;
+}) {
   const styles = useThemedStyles(makeStyles);
   const {
     stage,
@@ -227,6 +240,7 @@ function RelaySendPaymentCard({
     note,
     balanceWarning,
     start,
+    resume,
     confirm,
     cancel,
     checkStatus,
@@ -243,8 +257,12 @@ function RelaySendPaymentCard({
   useEffect(() => {
     // The payment decision was made by voice or on the setup screen; the
     // invoice request starts as soon as the card renders.
-    void start(intent);
-  }, [intent, start]);
+    if (resumeTarget !== null) {
+      void resume(resumeTarget);
+    } else {
+      void start(intent);
+    }
+  }, [intent, resume, resumeTarget, start]);
 
   // While only waiting for the other side, an incoming request may take the
   // screen: two people paying each other would otherwise both time out.

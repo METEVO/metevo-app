@@ -2,6 +2,11 @@ import React from 'react';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 
 const mockDecline = jest.fn(async () => undefined);
+const mockIsOpen = jest.fn(async (..._args: unknown[]) => true);
+const mockCreateInvoice = jest.fn(async (..._args: unknown[]) => ({
+  invoice: 'lnbcrt1test',
+  paymentHash: 'ab'.repeat(32),
+}));
 const mockAccept = jest.fn(async () => undefined);
 const mockDismiss = jest.fn();
 const mockWatchPayment = jest.fn(async () => ({ status: 'settled' as const, transfer: null }));
@@ -32,6 +37,9 @@ jest.mock('../../src/hooks/useInvoiceInbox', () => ({
   useInvoiceInbox: () => ({
     pending: null,
     error: null,
+    closedRequestId: null,
+    isOpen: (...args: unknown[]) => mockIsOpen(...args),
+    setBusyRequest: jest.fn(),
     accept: mockAccept,
     decline: mockDecline,
     dismiss: mockDismiss,
@@ -41,7 +49,7 @@ jest.mock('../../src/hooks/useWalletSession', () => ({
   useWalletSession: () => ({
     wallet: { nodePubkey: 'alice-pubkey' },
     checkPayment: jest.fn(async () => 'settled'),
-    createUsdmInvoice: jest.fn(async () => ({ invoice: 'lnbcrt1test', paymentHash: 'ab'.repeat(32) })),
+    createUsdmInvoice: (...args: unknown[]) => mockCreateInvoice(...args),
   }),
 }));
 jest.mock('../../src/hooks/useTransferWatcher', () => ({
@@ -163,4 +171,73 @@ test('still journals the receive when the card is closed before it settles', asy
   expect(mockRecordSettledPayment).toHaveBeenCalledWith(
     expect.objectContaining({ direction: 'received', amountUsdm: 4 }),
   );
+});
+
+test('does not create an invoice when the request is no longer open', async () => {
+  mockCreateInvoice.mockClear();
+  mockAccept.mockClear();
+  mockIsOpen.mockResolvedValueOnce(false);
+  const req = { requestId: 'd'.repeat(64), amountUsd: 3, senderName: 'Bob', expiresAt: Date.now() + 3_600_000 };
+
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(React.createElement(InvoiceRequestCard, { payload: req }));
+  });
+  const acceptButton = tree.root.find(
+    (node) => (node.type as unknown) === 'ActionButton' && node.props.label === 'Create invoice',
+  );
+  await act(async () => {
+    await acceptButton.props.onPress();
+  });
+  expect(mockCreateInvoice).not.toHaveBeenCalled();
+  expect(mockAccept).not.toHaveBeenCalled();
+  expect(mockDismiss).toHaveBeenCalledWith(req.requestId);
+  expect(renderedText(tree)).toContain('This request expired. Ask Bob to send it again.');
+
+  await act(async () => {
+    tree.unmount();
+  });
+});
+
+test('passes the remaining request lifetime as the invoice expiry', async () => {
+  mockCreateInvoice.mockClear();
+  const req = { requestId: 'e'.repeat(64), amountUsd: 3, senderName: 'Bob', expiresAt: Date.now() + 300_000 };
+
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(React.createElement(InvoiceRequestCard, { payload: req }));
+  });
+  const acceptButton = tree.root.find(
+    (node) => (node.type as unknown) === 'ActionButton' && node.props.label === 'Create invoice',
+  );
+  await act(async () => {
+    await acceptButton.props.onPress();
+  });
+  const expirySec = mockCreateInvoice.mock.calls[0]?.[1] as number;
+  expect(expirySec).toBeGreaterThan(290);
+  expect(expirySec).toBeLessThanOrEqual(300);
+
+  await act(async () => {
+    tree.unmount();
+  });
+});
+
+test('closes itself when the request expires while on screen', async () => {
+  jest.useFakeTimers();
+  const req = { requestId: 'f'.repeat(64), amountUsd: 3, senderName: 'Bob', expiresAt: Date.now() + 30_000 };
+
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(React.createElement(InvoiceRequestCard, { payload: req }));
+  });
+  expect(renderedText(tree)).toContain('Create invoice');
+  await act(async () => {
+    jest.advanceTimersByTime(21_000);
+  });
+  expect(renderedText(tree)).toContain('This request expired.');
+  jest.useRealTimers();
+
+  await act(async () => {
+    tree.unmount();
+  });
 });

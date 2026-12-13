@@ -1,3 +1,5 @@
+import { isRequestOpenAt } from '../../utils/invoiceRequestLifetime';
+import type { InvoiceInbox } from './nostr/types';
 import {
   MetevoInvoiceRelayResponse,
   MetevoInvoiceRequestResult,
@@ -23,6 +25,8 @@ export interface InvoiceRelay {
     amountUsd: number;
   }): Promise<MetevoInvoiceRequestResult>;
   pollResponse(requestId: string): Promise<MetevoInvoiceRelayResponse>;
+  /** Tells the recipient the payer stopped waiting; only the Nostr transport has a channel for it. Never throws. */
+  abandonRequest?(requestId: string, reason: 'expired' | 'declined'): Promise<void>;
 }
 
 /** Deterministic id for mock requests (hex so the contract shape holds);
@@ -48,6 +52,15 @@ export function createLspInvoiceRelay(client: MetevoLspClient): InvoiceRelay {
     async pollResponse(requestId) {
       return client.pollInvoiceResponse(requestId);
     },
+  };
+}
+
+/** Recipient side of the LSP relay: the same calls the inbox hook always made. */
+export function createLspInvoiceInbox(client: MetevoLspClient): InvoiceInbox {
+  return {
+    list: (nodePubkey) => client.listInvoiceInbox(nodePubkey),
+    isRequestOpen: async (_requestId, expiresAt) => isRequestOpenAt(expiresAt, Date.now()),
+    answer: (params) => client.answerInvoiceRequest(params),
   };
 }
 

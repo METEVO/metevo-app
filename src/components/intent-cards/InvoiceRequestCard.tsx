@@ -17,6 +17,7 @@ import { useAttentionSignal } from '../AttentionSignal';
 import { layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
 import { invoiceRequestBackAction, type InvoiceRequestStage } from '../../utils/cardBackActions';
+import { invoiceExpirySec, msUntilRequestCloses } from '../../utils/invoiceRequestLifetime';
 
 /**
  * The recipient's card for a relayed invoice request (the "Bob confirms"
@@ -29,6 +30,8 @@ interface InvoiceInboxPayload {
   requestId: string;
   amountUsd: number;
   senderName: string | null;
+  /** Unix milliseconds; null when the payload does not carry a deadline. */
+  expiresAt: number | null;
 }
 
 /** The payload comes from the inbox poll; validate it like any other input. */
@@ -57,6 +60,7 @@ function parsePayload(payload: unknown): InvoiceInboxPayload | null {
       typeof record['senderName'] === 'string' && record['senderName'].length > 0
         ? record['senderName']
         : null,
+    expiresAt: typeof record['expiresAt'] === 'number' ? record['expiresAt'] : null,
   };
 }
 
@@ -82,6 +86,33 @@ export function InvoiceRequestCard({
   const [note, setNote] = useState<string | null>(null);
   const activeRequestIdRef = useRef<string | null>(requestId);
   activeRequestIdRef.current = requestId;
+  const stageRef = useRef<InvoiceRequestStage>(stage);
+  stageRef.current = stage;
+  const expiresAt = request?.expiresAt ?? null;
+
+  const expireRequest = useCallback(() => {
+    if (requestId !== null) {
+      inbox.dismiss(requestId);
+    }
+    setStage('expired');
+    playTacton('error');
+  }, [inbox, requestId]);
+
+  // The card closes itself when the deadline passes while it is on screen.
+  useEffect(() => {
+    if (expiresAt === null || stage !== 'review') {
+      return undefined;
+    }
+    const timer = setTimeout(expireRequest, msUntilRequestCloses(expiresAt, Date.now()));
+    return () => clearTimeout(timer);
+  }, [expiresAt, stage, expireRequest]);
+
+  // The inbox no longer lists this request: the payer cancelled or gave up.
+  useEffect(() => {
+    if (requestId !== null && inbox.closedRequestId === requestId && stageRef.current === 'review') {
+      expireRequest();
+    }
+  }, [inbox.closedRequestId, requestId, expireRequest]);
 
   // When a newer relayed request replaces an open terminal card (sent/declined/error),
   // reset stage so the new request is presented for review instead of staying hidden.
@@ -115,10 +146,30 @@ export function InvoiceRequestCard({
     }
     setStage('creating');
     setNote(null);
+    inbox.setBusyRequest(request.requestId);
+    let open: boolean;
+    try {
+      open = await inbox.isOpen(request.requestId, request.expiresAt ?? Number.MAX_SAFE_INTEGER);
+    } catch {
+      inbox.setBusyRequest(null);
+      setNote('Could not check the request. Nothing was created.');
+      setStage('error');
+      playTacton('error');
+      return;
+    }
+    if (!open) {
+      inbox.setBusyRequest(null);
+      expireRequest();
+      return;
+    }
     let created: { invoice: string; paymentHash: string | null };
     try {
-      created = await createUsdmInvoice(wholeToBaseUnits(request.amountUsd));
+      created = await createUsdmInvoice(
+        wholeToBaseUnits(request.amountUsd),
+        invoiceExpirySec(request.expiresAt, Date.now()),
+      );
     } catch (cause) {
+      inbox.setBusyRequest(null);
       console.log(
         '[metevo] relay invoice creation failed:',
         cause instanceof Error ? cause.message : 'unknown',
@@ -131,11 +182,13 @@ export function InvoiceRequestCard({
     try {
       await inbox.accept(request.requestId, created.invoice, created.paymentHash);
     } catch (cause) {
+      inbox.setBusyRequest(null);
       setNote(relayErrorMessage(cause));
       setStage('error');
       playTacton('error');
       return;
     }
+    inbox.setBusyRequest(null);
     setStage('sent');
     setReceived(false);
     playTacton('success');
@@ -161,7 +214,7 @@ export function InvoiceRequestCard({
         }
       });
     }
-  }, [checkPayment, createUsdmInvoice, inbox, request, wallet?.nodePubkey, watchPayment]);
+  }, [checkPayment, createUsdmInvoice, expireRequest, inbox, request, wallet?.nodePubkey, watchPayment]);
 
   const decline = useCallback(async () => {
     setNote(null);
@@ -236,6 +289,19 @@ export function InvoiceRequestCard({
         <SuccessVoice width={64} height={64} />
         <Text style={styles.title}>Request declined</Text>
         <Text style={styles.caption}>No invoice was created and no money moved.</Text>
+        <ActionButton label="Done" variant="primary" onPress={() => onClearIntent?.()} />
+      </View>
+    );
+  }
+
+  if (stage === 'expired') {
+    return (
+      <View style={styles.centered}>
+        <AttentionVoice width={64} height={64} />
+        <Text style={[styles.title, styles.errorTitle]}>Request expired</Text>
+        <Text style={styles.caption}>
+          {`This request expired. Ask ${request.senderName ?? 'the sender'} to send it again.`}
+        </Text>
         <ActionButton label="Done" variant="primary" onPress={() => onClearIntent?.()} />
       </View>
     );

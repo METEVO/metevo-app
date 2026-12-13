@@ -144,9 +144,19 @@ describe('asset and transport flags', () => {
 
   test('a relay that is not a wss:// URL is refused', () => {
     expect(issuesFor({ EXPO_PUBLIC_NOSTR_RELAYS: 'wss://nos.lol,https://relay.damus.io' })).toEqual([
-      'EXPO_PUBLIC_NOSTR_RELAYS.1: must be a wss:// URL',
+      'EXPO_PUBLIC_NOSTR_RELAYS.1: must be a wss:// URL (ws:// only for localhost or 127.0.0.1)',
     ]);
     expect(issuesFor({ EXPO_PUBLIC_NOSTR_RELAYS: 'not a url' })).toHaveLength(1);
+  });
+
+  test('ws:// is accepted only for localhost and 127.0.0.1', () => {
+    expect(
+      parsedEnv({ EXPO_PUBLIC_NOSTR_RELAYS: 'ws://localhost:7777,ws://127.0.0.1:7777,wss://nos.lol' })
+        .EXPO_PUBLIC_NOSTR_RELAYS,
+    ).toEqual(['ws://localhost:7777', 'ws://127.0.0.1:7777', 'wss://nos.lol']);
+    expect(issuesFor({ EXPO_PUBLIC_NOSTR_RELAYS: 'ws://relay.example.com' })).toHaveLength(1);
+    expect(issuesFor({ EXPO_PUBLIC_NOSTR_RELAYS: 'ws://localhost.evil.com' })).toHaveLength(1);
+    expect(issuesFor({ EXPO_PUBLIC_NOSTR_RELAYS: 'ws://192.168.1.5:7777' })).toHaveLength(1);
   });
 
   test('invoice transport accepts only lsp or nostr', () => {

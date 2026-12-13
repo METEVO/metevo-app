@@ -67,6 +67,7 @@ export interface WalletSession {
   /** Creates the receiver's USDm invoice (blind when the amount is null). */
   createUsdmInvoice(
     amountBaseUnits: number | null,
+    expirySec?: number,
   ): Promise<{ invoice: string; paymentHash: string | null }>;
   createRgbReceiveInvoice(assetId: string, amountBaseUnits: number): Promise<{ invoice: string; recipientId: string }>;
   /** Whether a usable channel exists with this peer (direct route). */
@@ -183,8 +184,8 @@ export function WalletSessionProvider({ children }: { children: ReactNode }) {
   );
 
   const createUsdmInvoice = useCallback(
-    (amountBaseUnits: number | null) =>
-      withGateway((gateway) => gateway.createUsdmInvoice(amountBaseUnits)),
+    (amountBaseUnits: number | null, expirySec?: number) =>
+      withGateway((gateway) => gateway.createUsdmInvoice(amountBaseUnits, expirySec)),
     [withGateway],
   );
 

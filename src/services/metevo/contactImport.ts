@@ -6,7 +6,7 @@ import {
   type SharedContact,
 } from './contactLink';
 import type { ContactEvent } from './contactEvents';
-import type { ContactDetails, PendingContact, StoredContact } from './contacts';
+import type { ContactDetails, NostrContactFields, PendingContact, StoredContact } from './contacts';
 
 export type ContactImportStage =
   | 'loading' | 'review' | 'saving' | 'saved' | 'duplicate' | 'updated' | 'invalid' | 'load-error';
@@ -43,7 +43,12 @@ export interface ContactImportSnapshot {
 interface ContactImportStore {
   listContacts(): Promise<StoredContact[]>;
   listPendingContacts?(): Promise<PendingContact[]>;
-  rememberContact(name: string, nodePubkey: string, details?: ContactDetails): Promise<StoredContact>;
+  rememberContact(
+    name: string,
+    nodePubkey: string,
+    details?: ContactDetails,
+    nostr?: NostrContactFields,
+  ): Promise<StoredContact>;
 }
 
 interface ContactBook {
@@ -57,12 +62,27 @@ function matchingPending(pending: PendingContact[], contact: SharedContact): Pen
     (contact.email !== undefined && entry.email === contact.email)) ?? null;
 }
 
-function changedDetails(saved: ContactDetails, contact: SharedContact): ContactDetails | null {
+/** Nostr fields a link carries, or undefined so older call shapes stay unchanged. */
+function sharedNostrFields(contact: SharedContact | undefined): NostrContactFields | undefined {
+  if (contact === undefined || contact.nostrPubkey === undefined) {
+    return undefined;
+  }
+  return {
+    nostrPubkey: contact.nostrPubkey,
+    ...(contact.relays === undefined ? {} : { relays: contact.relays }),
+  };
+}
+
+function changedDetails(saved: ContactDetails & NostrContactFields, contact: SharedContact): ContactDetails | null {
   const update: ContactDetails = {
     ...(contact.phone !== undefined && contact.phone !== saved.phone ? { phone: contact.phone } : {}),
     ...(contact.email !== undefined && contact.email !== saved.email ? { email: contact.email } : {}),
   };
-  return update.phone === undefined && update.email === undefined ? null : update;
+  const nostrChanged =
+    contact.nostrPubkey !== undefined &&
+    (contact.nostrPubkey !== saved.nostrPubkey ||
+      JSON.stringify(contact.relays ?? []) !== JSON.stringify(saved.relays ?? []));
+  return update.phone === undefined && update.email === undefined && !nostrChanged ? null : update;
 }
 
 /** Stages where the link still waits for the user's decision. */
@@ -261,10 +281,14 @@ export class ContactImportController {
         return;
       }
       const details = sharedDetails(active.contact);
-      if (details.phone === undefined && details.email === undefined) {
-        await this.store.rememberContact(name, active.contact.nodePubkey);
-      } else {
+      const nostr = sharedNostrFields(active.contact);
+      const hasDetails = details.phone !== undefined || details.email !== undefined;
+      if (nostr !== undefined) {
+        await this.store.rememberContact(name, active.contact.nodePubkey, hasDetails ? details : undefined, nostr);
+      } else if (hasDetails) {
         await this.store.rememberContact(name, active.contact.nodePubkey, details);
+      } else {
+        await this.store.rememberContact(name, active.contact.nodePubkey);
       }
       this.log('import:saved');
       this.publish({ ...active, name, stage: 'saved', error: null });
@@ -291,10 +315,23 @@ export class ContactImportController {
         this.publish({ ...active, stage: 'duplicate', error: 'This contact was deleted. Open the link again to add it.' });
         return;
       }
-      await this.store.rememberContact(existing.name, existing.nodePubkey, {
-        phone: active.detailUpdate.phone ?? existing.phone,
-        email: active.detailUpdate.email ?? existing.email,
-      });
+      const shared = sharedNostrFields(active.contact ?? undefined);
+      // Never let a re-imported link replace an existing messaging identity;
+      // only fill it in, or refresh relays for the same npub.
+      const nostrUpdate =
+        shared !== undefined &&
+        (existing.nostrPubkey === undefined || existing.nostrPubkey === shared.nostrPubkey)
+          ? shared
+          : undefined;
+      await this.store.rememberContact(
+        existing.name,
+        existing.nodePubkey,
+        {
+          phone: active.detailUpdate.phone ?? existing.phone,
+          email: active.detailUpdate.email ?? existing.email,
+        },
+        nostrUpdate,
+      );
       this.log('import:details-updated');
       this.publish({ ...active, name: existing.name, existingName: existing.name, stage: 'updated', error: null });
     } catch {

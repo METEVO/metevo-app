@@ -50,7 +50,7 @@ export function inPersonBackAction(stage: InPersonStage, finish: BackAction): Ba
   return stage === 'paying' || stage === 'watching' ? IGNORE_BACK : finish;
 }
 
-export type InvoiceRequestStage = 'review' | 'creating' | 'sent' | 'declined' | 'error';
+export type InvoiceRequestStage = 'review' | 'creating' | 'sent' | 'declined' | 'expired' | 'error';
 
 export function invoiceRequestBackAction(
   stage: InvoiceRequestStage,

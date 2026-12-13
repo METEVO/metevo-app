@@ -647,7 +647,7 @@ async function refreshTransfers() {
   return refreshWalletTransfers(requireOpenWallet().account, usdmAssetId)
 }
 
-async function createUsdmInvoice({ amountBaseUnits }) {
+async function createUsdmInvoice({ amountBaseUnits, expirySec }) {
   const { account } = requireOpenWallet()
   if (!usdmAssetId) {
     usdmAssetId = await findAssetIdByTicker(account)
@@ -656,6 +656,7 @@ async function createUsdmInvoice({ amountBaseUnits }) {
     account,
     usdmAssetId,
     amountBaseUnits ?? null,
+    expirySec,
   )
 }
 

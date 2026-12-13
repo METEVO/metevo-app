@@ -293,6 +293,8 @@ export async function refreshWalletTransfers(
 /** Fallback HTLC minimum (msat) when node info omits rgb_htlc_min_msat; RLN rejects RGB invoices below 1000 msat. */
 const DEFAULT_RGB_HTLC_MIN_MSAT = 3_000_000;
 
+const DEFAULT_INVOICE_EXPIRY_SEC = 3600;
+
 /**
  * Creates the receiver's USDm Lightning invoice (the payer pays it over
  * the LSP channel or a direct one). With an asset, RLN requires amt_msat
@@ -305,6 +307,7 @@ export async function createUsdmLightningInvoice(
   account: MetevoWallet['account'],
   usdmAssetId: string | null,
   amountBaseUnits: number | null,
+  expirySec: number = DEFAULT_INVOICE_EXPIRY_SEC,
 ): Promise<{ invoice: string; paymentHash: string | null }> {
   if (usdmAssetId === null) {
     throw new Error('the USDm asset is not known to this wallet');
@@ -318,7 +321,7 @@ export async function createUsdmLightningInvoice(
     Number.isFinite(rawMin) && rawMin >= 1000 ? rawMin : DEFAULT_RGB_HTLC_MIN_MSAT;
   const response = (await account.createLightningInvoice({
     amountMsat,
-    expirySec: 3600,
+    expirySec,
     assetId: usdmAssetId,
     ...(amountBaseUnits !== null ? { assetAmount: amountBaseUnits } : {}),
   })) as Record<string, unknown>;

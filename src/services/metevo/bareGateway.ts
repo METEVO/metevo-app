@@ -294,8 +294,8 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
     async refreshTransfers() {
       return (await request('refreshTransfers')) as import('./transferWatcher').TransferInfo[];
     },
-    async createUsdmInvoice(amountBaseUnits) {
-      return (await request('createUsdmInvoice', { amountBaseUnits })) as {
+    async createUsdmInvoice(amountBaseUnits, expirySec) {
+      return (await request('createUsdmInvoice', { amountBaseUnits, expirySec })) as {
         invoice: string;
         paymentHash: string | null;
       };
