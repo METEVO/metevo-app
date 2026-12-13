@@ -21,10 +21,11 @@ const boolFromEnv = (fallback: 'true' | 'false') =>
     z.union([z.literal('true'), z.literal('false')]).transform((value) => value === 'true'),
   );
 
-/** Integer from a string env value, bounded, with a default for unset keys. */
+/** Integer from a string env value, bounded, with a default for unset or
+ * empty keys (an empty value would otherwise coerce to 0). */
 const intFromEnv = (fallback: number, min: number, max: number) =>
   z.preprocess(
-    (value) => (value === undefined ? undefined : value),
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.coerce
       .number()
       .int()
@@ -69,6 +70,24 @@ const optionalUrl = () =>
     (value) =>
       typeof value === 'string' && value.trim().length === 0 ? undefined : value,
     z.string().url().optional(),
+  );
+
+const WSS_URL_PATTERN = /^wss:\/\/[a-z0-9.\-]+(:[0-9]{1,5})?(\/\S*)?$/i;
+
+/** Comma-separated wss:// URLs; entries are trimmed, empties dropped, and an
+ * unset or empty value yields an empty list. */
+const wssUrlListFromEnv = () =>
+  z.preprocess(
+    (value) =>
+      value === undefined
+        ? []
+        : typeof value === 'string'
+          ? value
+              .split(',')
+              .map((entry) => entry.trim())
+              .filter((entry) => entry.length > 0)
+          : value,
+    z.array(z.string().regex(WSS_URL_PATTERN, 'must be a wss:// URL')),
   );
 
 /** Lightning peer URI: compressed pubkey (66 hex chars) @ host : port. */
@@ -124,6 +143,25 @@ const baseAppEnvSchema = z.object({
       typeof value === 'string' && value.trim().length === 0 ? undefined : value,
     z.string().regex(PEER_URI_PATTERN).optional(),
   ),
+
+  // --- Payment asset (regtest USDm, Mutinynet USDT) ----------------------------
+  /** Ticker of the payment asset; unset falls back to EXPO_PUBLIC_RLN_USDM_TICKER.
+   * Labels come from src/config/asset.ts, never from this raw value. */
+  EXPO_PUBLIC_ASSET_TICKER: optionalNonEmptyString(),
+  /** Pinned RGB asset id (Mutinynet: from the maker's /api/v1/market/assets);
+   * unset falls back to EXPO_PUBLIC_RLN_USDM_ASSET_ID. Never hardcoded. */
+  EXPO_PUBLIC_ASSET_ID: optionalNonEmptyString(),
+  /** Decimal places of the asset: 8 for regtest USDm, 6 for Mutinynet USDT. */
+  EXPO_PUBLIC_ASSET_PRECISION: intFromEnv(8, 0, 8),
+
+  // --- Swaps and invoice transport (Mutinynet) ---------------------------------
+  /** KaleidoSwap maker base URL; unset leaves maker swaps off. */
+  EXPO_PUBLIC_SWAP_MAKER_URL: optionalUrl(),
+  /** Nostr relays (comma-separated wss:// URLs) for invoice request/return. */
+  EXPO_PUBLIC_NOSTR_RELAYS: wssUrlListFromEnv(),
+  /** How invoice requests travel between phones: "lsp" (the LSP relay, the
+   * current flow) or "nostr" (needs at least one relay). */
+  EXPO_PUBLIC_INVOICE_TRANSPORT: z.enum(['lsp', 'nostr']).default('lsp'),
 
   // --- Voice AI (on-device QVAC models, English) -------------------------------
   /** English Whisper STT model: a QVAC registry preset name (the SDK
@@ -201,6 +239,24 @@ export const appEnvSchema = baseAppEnvSchema.superRefine((env, context) => {
       code: z.ZodIssueCode.custom,
       path: ['EXPO_PUBLIC_RLN_NODE_URL'],
       message: 'must use https:// in prod',
+    });
+  }
+  if (
+    env.EXPO_PUBLIC_ASSET_ID !== undefined &&
+    env.EXPO_PUBLIC_RLN_USDM_ASSET_ID !== undefined &&
+    env.EXPO_PUBLIC_ASSET_ID !== env.EXPO_PUBLIC_RLN_USDM_ASSET_ID
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EXPO_PUBLIC_ASSET_ID'],
+      message: 'must equal EXPO_PUBLIC_RLN_USDM_ASSET_ID when both are set',
+    });
+  }
+  if (env.EXPO_PUBLIC_INVOICE_TRANSPORT === 'nostr' && env.EXPO_PUBLIC_NOSTR_RELAYS.length === 0) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EXPO_PUBLIC_NOSTR_RELAYS'],
+      message: 'at least one relay is required when EXPO_PUBLIC_INVOICE_TRANSPORT=nostr',
     });
   }
 });
