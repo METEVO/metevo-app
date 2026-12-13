@@ -6,8 +6,10 @@ Phone A creates a USDT invoice, phone B pays it over Lightning, and both
 phones still show the right balance and history after a restart. Swaps are
 not part of M1.
 
-The asset is KaleidoSwap's signet USDT. The app shows it as `USDT (test)` and
-the voice says `USDT`. It is not USDm and not Tether USD₮.
+The target asset is KaleidoSwap's signet USDT. The app shows it as `USDT (test)`
+and the voice says `USDT`. It is not Tether USD₮. While no USDT can be obtained
+(see "Test asset when maker USDT is unavailable"), the same run works with our
+own test asset USDm.
 
 ## What was checked on 2026-12-13
 
@@ -37,6 +39,12 @@ the voice says `USDT`. It is not USDm and not Tether USD₮.
   The maker's Lightning pubkey, peer address and LSPS1 options are therefore
   still unknown. Until those endpoints answer, the maker cannot be used as a
   channel counterparty.
+- No USDT faucet was found. `https://faucet.mutinynet.com` now needs a GitHub
+  login and its API answers `Missing token`, so sats must be requested in a
+  browser.
+- `https://maker.signet.kaleidoswap.com/v2/nodes` lists one LDK node,
+  `03999c0815494050cabec922e9357567e16f6a43ce702ac07b87a82f1539cb9fbf@34.76.57.254:9735`.
+  It shows BTC only and is not verified as the RGB maker.
 - `https://esplora.signet.kaleidoswap.com/blocks/tip/height` and the RGB
   proxy `https://proxy.iriswallet.com/0.2/json-rpc` (`server.info`,
   protocol 0.2) both answered.
@@ -59,8 +67,9 @@ The node refuses to start when a port is taken. Check first:
 ss -ltnp | grep -E ':(3001|3002|9735|9736)\b'
 ```
 
-If something already listens there (a KaleidoSwap docker node, the regtest
-stack), pick other host ports, for example 3201/9835 and 3202/9836, and use
+If something already listens there (on 2026-12-13 a KaleidoSwap docker node held
+3001, 3002 and 9735, and a wasm-sdk esplora container was in the way; both
+were stopped), pick other host ports, for example 3201/9835 and 3202/9836, and use
 them everywhere below. The phones always talk to `localhost:3001`;
 `adb reverse` maps that to whichever host port belongs to their node.
 
@@ -82,9 +91,10 @@ $RLN ~/metevo-mutinynet/node-b --network signetcustom \
 ```
 
 The REST API listens on `0.0.0.0`. `--disable-authentication` is for this
-test host only, with the ports closed to the LAN. On any other machine start
-the node with `--root-public-key <hex>` instead and put the biscuit token on
-the phone with `RLN_NODE_BEARER_TOKEN=<token> ANDROID_SERIAL=<serial> node
+test host only, with the ports closed to the LAN. To run without it, use
+`scripts/mutinynet-node-auth.sh` (see its header for usage), which starts the
+node with a root public key. Put the resulting biscuit token on the phone with
+`RLN_NODE_BEARER_TOKEN=<token> ANDROID_SERIAL=<serial> node
 scripts/push-remote-node-token.cjs`. The token never goes in `EXPO_PUBLIC_*`.
 
 ## 2. Init and unlock
@@ -125,8 +135,8 @@ locked, so repeat only the `/unlock` call.
 curl -s -X POST $NODE/address | jq -r .address
 ```
 
-Send sats to that address from https://faucet.mutinynet.com. Mutinynet makes
-a block about every 30 seconds. Then:
+Send sats to that address from https://faucet.mutinynet.com (GitHub login
+required, browser only). Mutinynet makes a block about every 30 seconds. Then:
 
 ```bash
 curl -s -X POST $NODE/btcbalance -H 'Content-Type: application/json' \
@@ -161,15 +171,13 @@ the payment does not depend on the maker's routing.
      -d "$(jq -nc --arg a "$USDT_ID" '{min_confirmations:1, asset_id:$a, witness:false}')" | jq
    ```
 
-   Someone who holds signet USDT has to pay that invoice. Not known yet:
-   whether KaleidoSwap runs a USDT test faucet, or whether a maker order
-   with the `RGB_L1` route (listed in `/api/v1/market/pairs`) can deliver to
-   an RGB invoice. Ask KaleidoSwap, or wait for the Phase 2 swap flow.
-   After the transfer, run `POST /refreshtransfers` with
-   `{"filter":[],"skip_sync":false}` on B until `POST /assetbalance` with
+   Someone who holds signet USDT has to pay that invoice. No USDT faucet is
+   known and the maker's swap endpoints do not answer, so ask KaleidoSwap, or
+   use the test asset below. After the transfer, run `POST /refreshtransfers`
+   with `{"filter":[],"skip_sync":false}` on B until `POST /assetbalance` with
    `{"asset_id":"<USDT_ID>"}` shows the amount as `spendable`.
 
-2. Connect B to A and open the channel from B:
+2. Connect B to A and open the channel from B (the test asset section has the USDm values):
 
    ```bash
    A_PUBKEY=$(curl -s http://127.0.0.1:3001/nodeinfo | jq -r .pubkey)
@@ -214,10 +222,86 @@ curl -s https://api.signet.kaleidoswap.com/api/v1/swaps/nodeinfo | jq
 curl -s https://api.signet.kaleidoswap.com/api/v1/lsps1/get_info | jq
 ```
 
-Use the pubkey and address from the first call in
+If they stay down, use the test asset section below. Use the pubkey and address from the first call in
 `{"peer_pubkey_and_addr":"<pubkey>@<host>:<port>"}` for `/connectpeer`, and
 read the LSPS1 options (channel size limits, which assets it sells) before
 ordering. Write the real values into this file.
+
+## Test asset when maker USDT is unavailable
+
+On 2026-12-13 neither the maker nor a faucet could deliver USDT, so M1 ran
+with our own NIA asset, issued on node B (the payer):
+
+```bash
+curl -s -X POST http://127.0.0.1:3002/issueassetnia -H 'Content-Type: application/json' \
+  -d '{"amounts":[1000000000],"ticker":"USDM","name":"USDm","precision":6}' | jq
+```
+
+That is 1000 USDm at precision 6. Read the new `asset_id` from the answer
+(or `POST /listassets`) and use it as `USDM_ID`. Then open a private channel
+from B to A with 500 USDm on B's side and 10000 sat pushed to A:
+
+```bash
+curl -s -X POST http://127.0.0.1:3002/openchannel -H 'Content-Type: application/json' \
+  -d "$(jq -nc --arg peer "$A_PUBKEY@127.0.0.1:9735" --arg a "$USDM_ID" '{
+        peer_pubkey_and_opt_addr: $peer,
+        capacity_sat: 50000, push_msat: 10000000,
+        asset_id: $a, asset_amount: 500000000, push_asset_amount: 0,
+        public: false, with_anchors: true}')" | jq
+```
+
+The channel was usable after about 3 minutes. In `.env.local` set
+`EXPO_PUBLIC_ASSET_TICKER=USDM`, `EXPO_PUBLIC_ASSET_ID=$USDM_ID` and
+`EXPO_PUBLIC_ASSET_PRECISION=6`. The app then shows USDm, not USDT (test).
+
+### Invoice relay
+
+Run the local `utexo-lsp` container so that it listens on 127.0.0.1:8086. The
+relay is a plain mailbox: it stores invoice requests and answers and never
+calls a node, so it works across networks. On each phone run
+`adb reverse tcp:8086 tcp:8086`. Phone config for remote mode needs
+`rgbIndexerUrl` and `rgbProxyEndpoint`, plus `lspApiUrl` and `lspBearerToken`
+only because the relay is used. Push it with `scripts/push-device-config.cjs`
+and add each phone's node pubkey as a contact on the other phone.
+
+### Install order: debug first, then release
+
+The `regtestDebuggable` flag refuses non-regtest networks, so a release build
+cannot receive the device config by itself. Do it in this order:
+
+1. Install a debug build and push the device config (and token, if used).
+2. Build the release APK:
+   `NODE_ENV=production ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a`
+3. Install the release APK over the debug one. The signing key is the same,
+   so app data and the pushed config stay.
+
+### adb reverse mapping
+
+| Phone | Reverse rules |
+| --- | --- |
+| A (receiver, node A) | `tcp:3001 tcp:3001`, `tcp:8086 tcp:8086` |
+| B (payer, node B) | `tcp:3001 tcp:3002`, `tcp:8086 tcp:8086` |
+
+### Observed on 2026-12-13
+
+- Bob (Doogee, node B) paid 20 USDm to Alice (Xiaomi 17, node A) through the
+  relay. Balances afterwards: Bob 480, Alice 20.
+- History and balance were correct after an app restart on the Doogee.
+- Two bugs found and fixed on the way: the `run-as` quoting in
+  `scripts/push-device-config.cjs` (the file never reached app storage and a
+  token copy stayed in `/data/local/tmp`), and the relay client requiring
+  bitcoind fields in remote mode.
+
+### Open points
+
+- The restart test on the Xiaomi and the node restart plus `/unlock` test
+  (acceptance item 6) are not recorded yet.
+- Real USDT needs signet USDT from KaleidoSwap, or working
+  `/swaps/nodeinfo` and `/lsps1/get_info`. The LDK node from `/v2/nodes` is
+  unverified as the RGB maker.
+- The run used `--disable-authentication`. Running with biscuit auth
+  (`scripts/mutinynet-node-auth.sh`) is not yet part of a recorded run.
+- The in-person NFC path (section 7) was not exercised.
 
 ## 5. Check before touching the phones
 
@@ -251,6 +335,8 @@ EXPO_PUBLIC_ASSET_PRECISION=6
 EXPO_PUBLIC_INVOICE_TRANSPORT=lsp
 ```
 
+For the test asset use `USDM`, its asset id and precision 6.
+
 When `EXPO_PUBLIC_ASSET_*` is empty the app falls back to
 `EXPO_PUBLIC_RLN_USDM_TICKER` and `EXPO_PUBLIC_RLN_USDM_ASSET_ID`, and the
 precision falls back to 8; when both asset ids are set they must match. Leave
@@ -271,7 +357,9 @@ adb -s <PHONE_B_SERIAL> reverse tcp:8081 tcp:8081
 
 The left side is the phone's port and stays 3001 on both; the right side is
 the host port of that phone's node. If you moved the nodes to other host
-ports in step 1, change only the right side.
+ports in step 1, change only the right side. A release APK needs no Metro,
+so the 8081 rules apply to debug builds only; the relay needs 8086 (see the
+test asset section).
 
 ## 7. How phone B gets phone A's invoice
 
@@ -279,43 +367,36 @@ The voice flow ("send 20 dollars to A") does not talk to A's node. The payer
 app resolves the contact to a node pubkey and asks the METEVO LSP relay
 (`/metevo/invoice-request`, see `docs/invoice-relay.md`).
 `src/hooks/usePaymentFlow.ts` always goes through `loadRelayClient()`, which
-reads `lspApiUrl` and `lspBearerToken` from the device config, so without a
-relay the request fails. There is no screen to paste or scan a BOLT11
-invoice; the QR scanner reads contact cards only.
+reads `lspApiUrl` and `lspBearerToken` from the device config. There is no
+screen to paste or scan a BOLT11 invoice; the QR scanner reads contact cards
+only.
 
 Two ways work without the regtest stack:
 
-1. In-person tap, no LSP. Phone A opens the receive card and starts the
-   local receive: it creates the invoice on node A, opens a Wi-Fi Direct
-   group and emulates an NFC tag. Phone B taps, fetches the invoice over the
-   group socket, decodes it with node B and pays through node B
-   (`src/components/intent-cards/ReceiveRequestCard.tsx`,
+1. Relay (used on 2026-12-13). The `utexo-lsp` relay routes only store
+   requests and answers. Setup is in the test asset section above.
+2. In-person tap, no LSP. Phone A opens the receive card, creates the invoice
+   on node A, opens a Wi-Fi Direct group and emulates an NFC tag. Phone B taps,
+   fetches the invoice over the group socket, decodes it with node B and pays
+   through node B (`src/components/intent-cards/ReceiveRequestCard.tsx`,
    `src/hooks/useInPersonPayment.ts`). It needs the native debug APK and NFC
-   on both phones (`docs/testing/nfc-device-check.md`). Use this path for the
-   M1 acceptance run.
-2. Relay only. The relay routes in `utexo-lsp` store requests and answers and
-   never call a node, so the same relay can serve Mutinynet phones. But
-   `./regtest.sh lsp` attaches the container to the regtest docker network
-   and sets `LSP_BASE_URL=http://rln-alice:3001`, and nobody has tested
-   whether `utexo-lsp` starts when that node is missing. To try it, run the
-   container with the same environment minus `--network`, run
-   `adb reverse tcp:8080 tcp:8080` on both phones, and provision
-   `lspApiUrl`/`lspBearerToken` with `scripts/push-device-config.cjs`. Add
-   each phone's node pubkey as a contact on the other phone.
+   on both phones (`docs/testing/nfc-device-check.md`). Not yet tried on
+   Mutinynet.
 
 For a quick node-level check without the app, create the invoice on A and pay
 it from B in the shell. This proves the channel, not M1:
 
 ```bash
+ASSET_ID=$USDT_ID   # or $USDM_ID
 MIN_MSAT=$(curl -s http://127.0.0.1:3001/nodeinfo | jq .rgb_htlc_min_msat)
 INVOICE=$(curl -s -X POST http://127.0.0.1:3001/lninvoice -H 'Content-Type: application/json' \
-  -d "$(jq -nc --arg a "$USDT_ID" --argjson m "$MIN_MSAT" \
+  -d "$(jq -nc --arg a "$ASSET_ID" --argjson m "$MIN_MSAT" \
         '{amt_msat:$m, expiry_sec:3600, asset_id:$a, asset_amount:1000000}')" | jq -r .invoice)
 curl -s -X POST http://127.0.0.1:3002/sendpayment -H 'Content-Type: application/json' \
   -d "$(jq -nc --arg i "$INVOICE" '{invoice:$i}')" | jq
 ```
 
-`asset_amount: 1000000` is 1 USDT.
+`asset_amount: 1000000` is 1 unit at precision 6.
 
 ## 8. M1 acceptance
 
@@ -324,9 +405,9 @@ line. Do not record invoices, payment hashes, mnemonics or tokens.
 
 1. `node scripts/mutinynet-check.cjs --node <A> --node <B>` exits 0.
 2. Both phones open in `remote` mode, the header reads "Wallet connected" and
-   the balance card shows `USDT (test)`, never `USDm`.
-3. Phone A creates a 1 USDT invoice. The review on phone B shows 1.00 USDT
-   (test), payee node A and the expiry, and the voice says "USDT".
+   the balance card shows the configured asset (`USDT (test)`, or `USDm` for the test asset).
+3. Phone A creates a 1 USDT invoice. The review on phone B shows 1.00 of the
+   configured asset, payee node A and the expiry, and the voice says "USDT".
 4. Phone B confirms and the payment settles. On the channel, node A's
    `asset_local_amount` rises by 1000000 and node B's falls by the same
    amount.
