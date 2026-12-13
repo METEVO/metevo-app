@@ -44,6 +44,8 @@ export interface DecodedInvoiceView {
   assetAmount: number | null;
   /** Creation time, unix seconds. */
   timestamp?: number | null;
+  /** Seconds the invoice stays payable after its creation time. */
+  expirySec?: number | null;
 }
 
 /**
@@ -181,7 +183,8 @@ export function decodedInvoiceView(value: unknown): DecodedInvoiceView {
   };
   return { paymentHash: text('payment_hash', 'paymentHash'), amountMsat: integer('amt_msat', 'amountMsat'),
     payeePubkey: text('payee_pubkey', 'payeePubkey'), assetId: text('asset_id', 'assetId'),
-    assetAmount: integer('asset_amount', 'assetAmount'), timestamp: integer('timestamp', 'timestamp') };
+    assetAmount: integer('asset_amount', 'assetAmount'), timestamp: integer('timestamp', 'timestamp'),
+    expirySec: integer('expiry_sec', 'expirySec') };
 }
 
 export function assertRgbReceiveRequest(assetId: string, amount: number): void {

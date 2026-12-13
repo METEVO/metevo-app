@@ -7,6 +7,17 @@ export function isRequestOpenAt(expiresAt: number, now: number): boolean {
   return expiresAt - REQUEST_SAFETY_MARGIN_MS > now;
 }
 
+/** An invoice with unknown timestamp or expiry counts as payable; the node still refuses a dead one. */
+export function isInvoicePayableAt(
+  invoice: { timestamp?: number | null; expirySec?: number | null },
+  now: number,
+): boolean {
+  if (invoice.timestamp == null || invoice.expirySec == null) {
+    return true;
+  }
+  return (invoice.timestamp + invoice.expirySec) * 1000 - REQUEST_SAFETY_MARGIN_MS > now;
+}
+
 /** Milliseconds until the request stops being answerable; never negative. */
 export function msUntilRequestCloses(expiresAt: number, now: number): number {
   return Math.max(0, expiresAt - REQUEST_SAFETY_MARGIN_MS - now);

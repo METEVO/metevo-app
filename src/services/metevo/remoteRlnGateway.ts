@@ -189,6 +189,7 @@ export function createRemoteRlnWalletSessionGateway(
         assetId: decoded.assetId,
         assetAmount: decoded.assetAmount,
         timestamp: decoded.timestamp,
+        expirySec: decoded.expirySec,
       };
     },
 
