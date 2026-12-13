@@ -217,6 +217,13 @@ describe('remote RLN wallet gateway', () => {
     await expect(gateway.checkPayment(hash)).resolves.toBe('settled');
   });
 
+  test('a USDm invoice takes the requested expiry instead of the default', async () => {
+    const client = fakeClient();
+    const { gateway } = await openedGateway(client);
+    await gateway.createUsdmInvoice(100_000_000, 120);
+    expect(client.createLnInvoice).toHaveBeenCalledWith(expect.objectContaining({ expirySec: 120 }));
+  });
+
   test('a USDm invoice carries the node HTLC minimum and returns its payment hash', async () => {
     const client = fakeClient();
     const { gateway } = await openedGateway(client);

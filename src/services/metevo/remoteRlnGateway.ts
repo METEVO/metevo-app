@@ -201,7 +201,7 @@ export function createRemoteRlnWalletSessionGateway(
       return (await node.listTransfers(usdmAssetId)).map(toTransferInfo);
     },
 
-    async createUsdmInvoice(amountBaseUnits) {
+    async createUsdmInvoice(amountBaseUnits, expirySec = INVOICE_EXPIRY_SEC) {
       const node = openClient();
       if (usdmAssetId === null) {
         throw new Error(`the ${ASSET.displayLabel} asset is not known to this node`);
@@ -209,7 +209,7 @@ export function createRemoteRlnWalletSessionGateway(
       const { rgb_htlc_min_msat: htlcMinimumMsat } = await node.nodeInfo();
       const invoice = await node.createLnInvoice({
         amtMsat: htlcMinimumMsat,
-        expirySec: INVOICE_EXPIRY_SEC,
+        expirySec,
         assetId: usdmAssetId,
         assetAmount: amountBaseUnits,
       });

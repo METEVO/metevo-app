@@ -134,12 +134,12 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
       const { refreshWalletTransfers } = loadWdkService();
       return refreshWalletTransfers(wallet.account, usdmAssetId);
     },
-    async createUsdmInvoice(amountBaseUnits) {
+    async createUsdmInvoice(amountBaseUnits, expirySec) {
       if (wallet === null) {
         throw new PaymentValidationError('the wallet is not open');
       }
       const { createUsdmLightningInvoice } = loadWdkService();
-      return createUsdmLightningInvoice(wallet.account, usdmAssetId, amountBaseUnits);
+      return createUsdmLightningInvoice(wallet.account, usdmAssetId, amountBaseUnits, expirySec);
     },
     async hasUsableChannelWith(peerPubkey) {
       if (wallet === null) {

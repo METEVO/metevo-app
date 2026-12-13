@@ -100,6 +100,8 @@ export interface WalletSessionGateway {
    * is null). Serves the local-link receive flow and the relay answer. */
   createUsdmInvoice(
     amountBaseUnits: number | null,
+    /** Invoice lifetime in seconds; each backend applies its own default when omitted. */
+    expirySec?: number,
   ): Promise<{ invoice: string; paymentHash: string | null }>;
   /** Creates an on-chain RGB receive invoice, not a Lightning invoice. */
   createRgbReceiveInvoice(assetId: string, amountBaseUnits: number): Promise<{ invoice: string; recipientId: string }>;
