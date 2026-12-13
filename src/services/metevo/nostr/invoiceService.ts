@@ -2,6 +2,7 @@ import { ENV } from '../../../config/env';
 import type { MetevoInvoiceInboxEntry, MetevoInvoiceRelayResponse } from '../lsp-api';
 import type { StoredContact } from '../contacts';
 import type { InvoiceRelay } from '../invoiceRelay';
+import { isRequestOpenAt } from '../../../utils/invoiceRequestLifetime';
 import { isExpired } from './invoiceProtocol';
 import type { NostrOutbox } from './relays';
 import type {
@@ -53,6 +54,10 @@ export interface InvoiceService {
   }): Promise<{ requestId: string; expiresAt: number }>;
   pollResponse(requestId: string): Promise<MetevoInvoiceRelayResponse>;
   listInbox(): Promise<MetevoInvoiceInboxEntry[]>;
+  /** Payee: the request is still waiting for an answer and has time left. */
+  isRequestOpen(requestId: string): Promise<boolean>;
+  /** Payer: stops waiting (requested -> expired/declined) and tells the payee. Never throws. */
+  abandonRequest(requestId: string, reason: 'expired' | 'declined'): Promise<void>;
   answer(params: {
     requestId: string;
     invoice: string | null;
@@ -348,6 +353,36 @@ export function createInvoiceService(deps: InvoiceServiceDeps): InvoiceService {
         }));
     },
 
+    async isRequestOpen(requestId) {
+      await ensureStarted();
+      const record = await deps.store.get(requestId);
+      return (
+        record !== null &&
+        record.role === 'incoming' &&
+        record.state === 'requested' &&
+        isRequestOpenAt(record.expiresAt, deps.now())
+      );
+    },
+
+    async abandonRequest(requestId, reason) {
+      try {
+        const identity = await ensureStarted();
+        const record = await requireRecord(requestId, 'outgoing');
+        if (record.state !== 'requested') {
+          return;
+        }
+        await deps.store.transition(requestId, reason);
+        await publishMessage(
+          identity,
+          record.counterpartNostrPubkey,
+          await relaysFor(record.counterpartNostrPubkey),
+          { type: 'receipt', requestId, status: reason, paymentHash: null, preimage: null },
+        );
+      } catch {
+        log('abandon notice not sent');
+      }
+    },
+
     async answer(params) {
       const identity = await ensureStarted();
       const record = await requireRecord(params.requestId, 'incoming');
@@ -456,6 +491,7 @@ export function createNostrInvoiceRelay(service: InvoiceService = getInvoiceServ
         amountUsd: params.amountUsd,
       }),
     pollResponse: (requestId) => service.pollResponse(requestId),
+    abandonRequest: (requestId, reason) => service.abandonRequest(requestId, reason),
   };
 }
 
@@ -463,6 +499,7 @@ export function createNostrInvoiceRelay(service: InvoiceService = getInvoiceServ
 export function createNostrInvoiceInbox(service: InvoiceService = getInvoiceService()): InvoiceInbox {
   return {
     list: () => service.listInbox(),
+    isRequestOpen: (requestId) => service.isRequestOpen(requestId),
     answer: (params) =>
       service.answer({
         requestId: params.requestId,

@@ -122,6 +122,8 @@ export interface InvoiceRequestStore {
 /** Recipient side of the relay seam, implemented by the LSP and by Nostr. */
 export interface InvoiceInbox {
   list(nodePubkey: string): Promise<MetevoInvoiceInboxEntry[]>;
+  /** False once the request expired or the payer gave up; checked before the node creates an invoice. */
+  isRequestOpen(requestId: string, expiresAt: number): Promise<boolean>;
   answer(params: {
     requestId: string;
     recipientPubkey: string;

@@ -268,6 +268,44 @@ describe('Nostr invoice flow between two devices', () => {
     expect(await payer.store.list()).toEqual([]);
   });
 
+  it('reports a request as open only while it is waiting and has time left', async () => {
+    const { payer, payee } = await setup();
+    const inbox = createNostrInvoiceInbox(payee.service);
+    const { requestId } = await requestFromPayer(payer, payee);
+    await waitFor(async () => (await payee.service.listInbox()).length === 1);
+    expect(await inbox.isRequestOpen(requestId, 0)).toBe(true);
+    expect(await inbox.isRequestOpen('0'.repeat(64), 0)).toBe(false);
+    clock += 3_600_000 - 5_000;
+    expect(await inbox.isRequestOpen(requestId, 0)).toBe(false);
+  });
+
+  it('reports a request as closed once it was answered', async () => {
+    const { payer, payee } = await setup();
+    const { requestId } = await requestFromPayer(payer, payee);
+    await waitFor(async () => (await payee.service.listInbox()).length === 1);
+    await payee.service.answer({ requestId, invoice: INVOICE, paymentHash: HASH, declined: false });
+    expect(await payee.service.isRequestOpen(requestId)).toBe(false);
+  });
+
+  it.each(['expired', 'declined'] as const)(
+    'moves the payee record to %s and empties the inbox when the payer gives up',
+    async (reason) => {
+      const { payer, payee } = await setup();
+      const { requestId } = await requestFromPayer(payer, payee);
+      await waitFor(async () => (await payee.service.listInbox()).length === 1);
+      await payer.service.abandonRequest(requestId, reason);
+      expect((await payer.store.get(requestId))?.state).toBe(reason);
+      await waitFor(async () => (await payee.store.get(requestId))?.state === reason);
+      expect(await payee.service.listInbox()).toEqual([]);
+      expect(await payee.service.isRequestOpen(requestId)).toBe(false);
+    },
+  );
+
+  it('never throws when the payer abandons an unknown request', async () => {
+    const { payer } = await setup();
+    await expect(payer.service.abandonRequest('9'.repeat(64), 'expired')).resolves.toBeUndefined();
+  });
+
   it('generates 64-hex ids from random bytes in the default factory shape', () => {
     expect(bytesToHex(generateSecretKey())).toMatch(/^[0-9a-f]{64}$/);
   });
