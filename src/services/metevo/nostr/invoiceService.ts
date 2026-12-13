@@ -66,6 +66,10 @@ export interface InvoiceService {
     paymentHash: string | null;
     declined: boolean;
   }): Promise<void>;
+  /** Payer: every outgoing record, newest first, for resuming after a restart. */
+  listOutgoing(): Promise<InvoiceRequestRecord[]>;
+  /** Payer: requested|answered -> expired after the window closed, then tells the payee. Never throws. */
+  expireRequest(requestId: string): Promise<void>;
   /** Payer: answered -> paying, just before the payment is submitted. */
   markPaying(requestId: string): Promise<void>;
   /** Payer: paying -> paid, then tells the payee. Never throws. */
@@ -436,6 +440,29 @@ export function createInvoiceService(deps: InvoiceServiceDeps): InvoiceService {
         );
       } catch {
         log('abandon notice not sent');
+      }
+    },
+
+    async listOutgoing() {
+      return (await deps.store.list()).filter((record) => record.role === 'outgoing');
+    },
+
+    async expireRequest(requestId) {
+      try {
+        const identity = await ensureStarted();
+        const record = await requireRecord(requestId, 'outgoing');
+        if (record.state !== 'requested' && record.state !== 'answered') {
+          return;
+        }
+        await deps.store.transition(requestId, 'expired');
+        await publishMessage(
+          identity,
+          record.counterpartNostrPubkey,
+          await relaysFor(record.counterpartNostrPubkey),
+          { type: 'receipt', requestId, status: 'expired', paymentHash: null, preimage: null },
+        );
+      } catch {
+        log('expiry notice not sent');
       }
     },
 
