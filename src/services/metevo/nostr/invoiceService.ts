@@ -16,8 +16,8 @@ import type {
   ReceivedInvoiceMessage,
 } from './types';
 
-/** Same lifetime the mock relay uses; the payee answers well inside it. */
-export const INVOICE_REQUEST_TTL_MS = 3_600_000;
+/** The payer stops waiting after 90 s; the request must not outlive that wait on the payee's phone. */
+export const INVOICE_REQUEST_TTL_MS = 100_000;
 export const MAX_PUBLISH_RELAYS = 5;
 /** Mirrors MAX_CONTACT_RELAYS in contacts.ts, which this module avoids importing eagerly. */
 const MAX_OWN_CONTACT_RELAYS = 3;
