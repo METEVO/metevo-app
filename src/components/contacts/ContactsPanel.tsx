@@ -60,12 +60,16 @@ const PREVIOUS_STAGE: Record<ContactsStage, ContactsStage | null> = {
   self: 'list',
 };
 
+/** Nostr fields of this device, added to the contact it shares; null when Nostr is not set up. */
+export type OwnNostrContactFieldsProvider = () => Promise<{ nostrPubkey: string; relays: string[] } | null>;
+
 interface ContactsPanelProps {
+  getOwnNostrContactFields?: OwnNostrContactFieldsProvider;
   /** Clears the canvas back to the home idle hint (the Done action). */
   onClearIntent?: () => void;
 }
 
-export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
+export function ContactsPanel({ onClearIntent, getOwnNostrContactFields }: ContactsPanelProps) {
   const theme = useTheme();
   const styles = useThemedStyles(makeStyles);
   const [contacts, setContacts] = useState<StoredContact[] | null>(null);
@@ -245,7 +249,7 @@ export function ContactsPanel({ onClearIntent }: ContactsPanelProps) {
   }
 
   if (stage === 'self') {
-    return <OwnContactPanel onBack={() => setStage('list')} />;
+    return <OwnContactPanel onBack={() => setStage('list')} getOwnNostrContactFields={getOwnNostrContactFields} />;
   }
 
   if (stage === 'paste') {

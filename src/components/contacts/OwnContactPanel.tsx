@@ -16,16 +16,31 @@ import { ActionButton } from '../ui/ActionButton';
 import { CompactField, TextLink } from './CompactField';
 import { ContactCheckWords } from './ContactCheckWords';
 import { ContactQrView } from './ContactQrCode';
+import type { OwnNostrContactFieldsProvider } from './ContactsPanel';
 import { logContactEvent } from '../../services/metevo/contactEvents';
 
-export function OwnContactPanel({ onBack }: { onBack: () => void }) {
+export function OwnContactPanel({
+  onBack,
+  getOwnNostrContactFields,
+}: {
+  onBack: () => void;
+  getOwnNostrContactFields?: OwnNostrContactFieldsProvider;
+}) {
   const { wallet } = useWalletSession();
   const nodePubkey = wallet?.nodePubkey ?? null;
   // Reset drafts if the session ever changes nodes.
-  return <OwnContactForm key={nodePubkey ?? 'unavailable'} nodePubkey={nodePubkey} onBack={onBack} />;
+  return <OwnContactForm key={nodePubkey ?? 'unavailable'} nodePubkey={nodePubkey} onBack={onBack} getOwnNostrContactFields={getOwnNostrContactFields} />;
 }
 
-function OwnContactForm({ nodePubkey, onBack }: { nodePubkey: string | null; onBack: () => void }) {
+function OwnContactForm({
+  nodePubkey,
+  onBack,
+  getOwnNostrContactFields,
+}: {
+  nodePubkey: string | null;
+  onBack: () => void;
+  getOwnNostrContactFields?: OwnNostrContactFieldsProvider;
+}) {
   const theme = useTheme();
   const styles = useThemedStyles(makeStyles);
   const [name, setName] = useState('');
@@ -91,7 +106,8 @@ function OwnContactForm({ nodePubkey, onBack }: { nodePubkey: string | null; onB
       setName(contact.name);
       setPhone(contact.phone ?? '');
       setEmail(contact.email ?? '');
-      await deliver(contact);
+      const nostrFields = (await getOwnNostrContactFields?.()) ?? null;
+      await deliver(nostrFields === null ? contact : { ...contact, ...nostrFields });
     } catch (cause) {
       if (mounted.current) setError(cause instanceof Error ? cause.message : 'Your contact could not be shared. Try again.');
     } finally {

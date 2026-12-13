@@ -5,7 +5,7 @@ import { normalizeContactEmail, normalizeContactPhone } from './contactFields';
 /**
  * Local contact book for in-person payment verification.
  *
- * Non-secret metadata only (name, node pubkey, optional phone and email):
+ * Non-secret metadata only (name, node pubkey, optional phone, email, Nostr pubkey and relays):
  * stored WITHOUT the biometric gate (unlike seeds) but still device-local.
  * The in-person payer flow compares the receiver's node id against this
  * list and shows the known/unknown state before any money moves.
@@ -21,7 +21,17 @@ export interface ContactDetails {
   email?: string;
 }
 
-export interface StoredContact extends ContactDetails {
+/** How a contact is reached over Nostr; shared in contact links, never used to address a payment. */
+export interface NostrContactFields {
+  /** x-only Nostr pubkey, 64 lowercase hex chars. */
+  nostrPubkey?: string;
+  /** Preferred relays (wss://, or ws:// in development), at most MAX_CONTACT_RELAYS. */
+  relays?: string[];
+}
+
+export const MAX_CONTACT_RELAYS = 3;
+
+export interface StoredContact extends ContactDetails, NostrContactFields {
   name: string;
   /** Lowercased compressed node pubkey (66 hex chars). */
   nodePubkey: string;
@@ -47,6 +57,12 @@ const NODE_PUBKEY_PATTERN = /^(02|03)[0-9a-f]{64}$/i;
 
 export function isValidNodePubkey(nodePubkey: string): boolean {
   return NODE_PUBKEY_PATTERN.test(nodePubkey.trim());
+}
+
+const NOSTR_PUBKEY_PATTERN = /^[0-9a-f]{64}$/;
+
+export function isValidNostrPubkey(nostrPubkey: string): boolean {
+  return NOSTR_PUBKEY_PATTERN.test(nostrPubkey.trim().toLowerCase());
 }
 
 function normalizePubkey(nodePubkey: string): string {
@@ -87,6 +103,20 @@ function normalizeDetails(details: ContactDetails = {}): ContactDetails {
   return {
     ...(phone === undefined ? {} : { phone }),
     ...(email === undefined ? {} : { email }),
+  };
+}
+
+function normalizeNostrFields(fields: NostrContactFields = {}): NostrContactFields {
+  const nostrPubkey = fields.nostrPubkey?.trim().toLowerCase();
+  if (nostrPubkey !== undefined && !isValidNostrPubkey(nostrPubkey)) {
+    throw new Error('contact nostr pubkey is invalid');
+  }
+  if (fields.relays !== undefined && fields.relays.length > MAX_CONTACT_RELAYS) {
+    throw new Error('contact has too many relays');
+  }
+  return {
+    ...(nostrPubkey === undefined ? {} : { nostrPubkey }),
+    ...(fields.relays === undefined || fields.relays.length === 0 ? {} : { relays: [...fields.relays] }),
   };
 }
 
@@ -140,7 +170,9 @@ function readIndex(): Promise<StoredContact[]> {
       typeof entry.name === 'string' &&
       typeof entry.nodePubkey === 'string' &&
       isOptionalString(entry.phone) &&
-      isOptionalString(entry.email),
+      isOptionalString(entry.email) &&
+      isOptionalString(entry.nostrPubkey) &&
+      (entry.relays === undefined || Array.isArray(entry.relays)),
   );
 }
 
@@ -165,12 +197,14 @@ export async function listPendingContacts(): Promise<PendingContact[]> {
 
 /** Adds (or refreshes) a contact; idempotent per node pubkey. A phone or
  * email that is missing or blank keeps its saved value, so re-adding a contact
- * never erases its details. A pending contact with the same
+ * never erases its details; the same holds for a shared Nostr pubkey and
+ * relays, which are replaced only by newly shared values. A pending contact with the same
  * phone or email is completed: it leaves the pending list. */
 export async function rememberContact(
   name: string,
   nodePubkey: string,
   details?: ContactDetails,
+  nostr?: NostrContactFields,
 ): Promise<StoredContact> {
   const pubkey = normalizePubkey(nodePubkey);
   const trimmedName = name.trim().normalize('NFC');
@@ -185,6 +219,7 @@ export async function rememberContact(
     throw new Error('contact node pubkey is invalid');
   }
   const providedDetails = normalizeDetails(details);
+  const providedNostr = normalizeNostrFields(nostr);
   const [contacts, pending] = await Promise.all([readIndex(), readPending()]);
   const existing = contacts.findIndex((entry) => entry.nodePubkey === pubkey);
   const phone = providedDetails.phone ?? (existing >= 0 ? contacts[existing].phone : undefined);
@@ -192,6 +227,12 @@ export async function rememberContact(
   const savedDetails: ContactDetails = {
     ...(phone === undefined ? {} : { phone }),
     ...(email === undefined ? {} : { email }),
+  };
+  const nostrPubkey = providedNostr.nostrPubkey ?? (existing >= 0 ? contacts[existing].nostrPubkey : undefined);
+  const relays = providedNostr.relays ?? (existing >= 0 ? contacts[existing].relays : undefined);
+  const savedNostr: NostrContactFields = {
+    ...(nostrPubkey === undefined ? {} : { nostrPubkey }),
+    ...(relays === undefined ? {} : { relays }),
   };
   const completed =
     pending.find((entry) => sameName(entry.name, trimmedName) && sharesDetail(entry, savedDetails)) ??
@@ -208,6 +249,7 @@ export async function rememberContact(
     name: trimmedName,
     nodePubkey: pubkey,
     ...savedDetails,
+    ...savedNostr,
     addedAt: existing >= 0 ? contacts[existing].addedAt : new Date().toISOString(),
   };
   if (existing >= 0) {
@@ -294,6 +336,13 @@ export async function findContactByPubkey(nodePubkey: string): Promise<StoredCon
   const pubkey = normalizePubkey(nodePubkey);
   const contacts = await readIndex();
   return contacts.find((entry) => entry.nodePubkey === pubkey) ?? null;
+}
+
+/** The contact that owns a Nostr pubkey (64 hex), used to name an incoming invoice request. */
+export async function findContactByNostrPubkey(nostrPubkey: string): Promise<StoredContact | null> {
+  const needle = nostrPubkey.trim().toLowerCase();
+  const contacts = await readIndex();
+  return contacts.find((entry) => entry.nostrPubkey === needle) ?? null;
 }
 
 export async function forgetContact(nodePubkey: string): Promise<void> {

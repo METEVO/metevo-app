@@ -3,7 +3,9 @@ import {
   normalizeContactEmail,
   normalizeContactPhone,
 } from './contactFields';
-import { isValidNodePubkey } from './contacts';
+import { decode, npubEncode } from 'nostr-tools/nip19';
+
+import { isValidNodePubkey, isValidNostrPubkey, MAX_CONTACT_RELAYS } from './contacts';
 
 export {
   ContactLinkError,
@@ -21,7 +23,13 @@ export interface SharedContact {
   nodePubkey: string;
   phone?: string;
   email?: string;
+  /** x-only Nostr pubkey (64 hex); travels in links as a bech32 npub. */
+  nostrPubkey?: string;
+  relays?: string[];
 }
+
+const MAX_RELAY_URL_CHARACTERS = 200;
+const RELAY_URL_PATTERN = /^wss?:\/\/[^\s/?#&=]+(?:\/[^\s?#&=]*)?$/i;
 
 export const MAX_CONTACT_NAME_CHARACTERS = 64;
 export const MAX_CONTACT_NAME_BYTES = 128;
@@ -67,6 +75,27 @@ function optionalField(value: string | undefined, normalize: (raw: string) => st
   return normalize(value);
 }
 
+function normalizeRelays(relays: string[]): string[] {
+  const unique = [...new Set(relays.map((relay) => relay.trim()))];
+  if (
+    unique.length > MAX_CONTACT_RELAYS ||
+    unique.some((relay) => relay.length > MAX_RELAY_URL_CHARACTERS || !RELAY_URL_PATTERN.test(relay))
+  ) {
+    throw new ContactLinkError('malformed', 'The contact link has invalid relays.');
+  }
+  return unique;
+}
+
+function decodeNpub(npub: string): string {
+  try {
+    const decoded = decode(npub.trim());
+    if (decoded.type === 'npub' && isValidNostrPubkey(decoded.data)) return decoded.data;
+  } catch {
+    // falls through to the shared error below
+  }
+  throw new ContactLinkError('malformed', 'The contact link has an invalid Nostr key.');
+}
+
 export function normalizeSharedContact(contact: SharedContact): SharedContact {
   const name = normalizeContactName(contact.name);
   if (typeof contact.nodePubkey !== 'string' || !isValidNodePubkey(contact.nodePubkey)) {
@@ -74,21 +103,32 @@ export function normalizeSharedContact(contact: SharedContact): SharedContact {
   }
   const phone = optionalField(contact.phone, normalizeContactPhone);
   const email = optionalField(contact.email, normalizeContactEmail);
+  const nostrPubkey = contact.nostrPubkey?.trim().toLowerCase();
+  if (nostrPubkey !== undefined && !isValidNostrPubkey(nostrPubkey)) {
+    throw new ContactLinkError('malformed', 'The contact link has an invalid Nostr key.');
+  }
+  const relays = contact.relays === undefined || contact.relays.length === 0
+    ? undefined
+    : normalizeRelays(contact.relays);
   return {
     name,
     nodePubkey: contact.nodePubkey.trim().toLowerCase(),
     ...(phone === undefined ? {} : { phone }),
     ...(email === undefined ? {} : { email }),
+    ...(nostrPubkey === undefined ? {} : { nostrPubkey }),
+    ...(relays === undefined ? {} : { relays }),
   };
 }
 
 /** v1 stays the encoding of a name + node contact, so older builds keep
  * reading it; v2 is used only when phone or email is shared. */
 export function encodeContactLink(contact: SharedContact): string {
-  const { name, nodePubkey, phone, email } = normalizeSharedContact(contact);
+  const { name, nodePubkey, phone, email, nostrPubkey, relays } = normalizeSharedContact(contact);
   const extras = [
     phone === undefined ? '' : `&phone=${encodeURIComponent(phone)}`,
     email === undefined ? '' : `&email=${encodeURIComponent(email)}`,
+    nostrPubkey === undefined ? '' : `&npub=${npubEncode(nostrPubkey)}`,
+    ...(relays ?? []).map((relay) => `&relay=${encodeURIComponent(relay)}`),
   ].join('');
   const version = extras.length === 0 ? 1 : 2;
   const link = `metevo://contact?v=${version}&name=${encodeURIComponent(name)}&node=${nodePubkey}${extras}`;
@@ -127,13 +167,18 @@ export function decodeContactLink(input: string): SharedContact {
     throw new ContactLinkError('malformed', 'This is not a METEVO contact link.');
   }
   const fields = new Map<string, string>();
+  const relays: string[] = [];
   for (const part of match[1].split('&')) {
     const separator = part.indexOf('=');
     if (separator < 1) {
       throw new ContactLinkError('malformed', 'The contact link has a missing field.');
     }
     const key = decodeField(part.slice(0, separator));
-    if (!['v', 'name', 'node', 'phone', 'email'].includes(key) || fields.has(key)) {
+    if (key === 'relay') {
+      relays.push(decodeField(part.slice(separator + 1)));
+      continue;
+    }
+    if (!['v', 'name', 'node', 'phone', 'email', 'npub'].includes(key) || fields.has(key)) {
       throw new ContactLinkError('malformed', 'The contact link has unsupported or repeated fields.');
     }
     fields.set(key, decodeField(part.slice(separator + 1)));
@@ -145,7 +190,7 @@ export function decodeContactLink(input: string): SharedContact {
   if (version !== '1' && version !== '2') {
     throw new ContactLinkError('unsupported-version', 'This contact link needs a different METEVO version.');
   }
-  if (version === '1' && (fields.has('phone') || fields.has('email'))) {
+  if (version === '1' && (fields.has('phone') || fields.has('email') || fields.has('npub') || relays.length > 0)) {
     throw new ContactLinkError('malformed', 'The contact link has unsupported or repeated fields.');
   }
   if (!isValidNodePubkey(fields.get('node')!.trim())) {
@@ -156,6 +201,8 @@ export function decodeContactLink(input: string): SharedContact {
     nodePubkey: fields.get('node')!,
     phone: fields.get('phone'),
     email: fields.get('email'),
+    nostrPubkey: fields.has('npub') ? decodeNpub(fields.get('npub')!) : undefined,
+    relays: relays.length > 0 ? relays : undefined,
   });
 }
 
