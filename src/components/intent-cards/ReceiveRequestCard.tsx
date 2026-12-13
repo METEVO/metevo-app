@@ -19,6 +19,7 @@ import { useBackAction } from '../../hooks/useBackAction';
 import { useKeepScreenOn } from '../../hooks/useKeepScreenOn';
 import { useTransferWatcher } from '../../hooks/useTransferWatcher';
 import { useWalletSession } from '../../hooks/useWalletSession';
+import { ASSET, baseUnitsToWhole, wholeToBaseUnits } from '../../config/asset';
 import { ENV } from '../../config/env';
 import { getLocalLink, isLocalLinkNative } from '../../services/localelink';
 import { ensureLocalLinkPermission } from '../../services/localelink/permissions';
@@ -28,6 +29,7 @@ import { getContactNfcStatus } from '../../services/metevo/contactNfc';
 import { nfcUnavailableNote, useNfcStatus } from '../../hooks/useNfcStatus';
 import { isReceiveOfAmount } from '../../services/metevo/transferWatcher';
 import { metevoDesignTokens } from '../../design/designTokens';
+import { parseAmountBaseUnits } from '../../utils/balanceFormat';
 import { scale, layout } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
 import { receiveBackAction, type ReceiveStage } from '../../utils/cardBackActions';
@@ -35,37 +37,19 @@ import { useAttentionSignal } from '../AttentionSignal';
 
 /** The request amount when the voice command named none. */
 const DEFAULT_AMOUNT_USD = 20;
-const USDM_BASE_UNITS_PER_USD = 10 ** 8;
-const DEFAULT_AMOUNT_BASE_UNITS = DEFAULT_AMOUNT_USD * USDM_BASE_UNITS_PER_USD;
+const DEFAULT_AMOUNT_BASE_UNITS = wholeToBaseUnits(DEFAULT_AMOUNT_USD);
 
 const WAITING_NOTE = 'Waiting is not a receipt.';
 
 /** Formats base units as the panel's "20.00". */
 function formatAmount(baseUnits: number): string {
-  return (baseUnits / USDM_BASE_UNITS_PER_USD).toFixed(2);
-}
-
-/**
- * Strict parse of the typed amount into base units. Accepts "20", "20.5",
- * "20,5" (decimal-pad comma) and at most 8 decimals; anything else (thousand
- * separators, exponent notation, trailing text) is rejected instead of being
- * truncated to a different amount.
- */
-function parseAmountBaseUnits(raw: string): number | null {
-  const match = /^(\d{1,9})(?:[.,](\d{1,8}))?$/.exec(raw.trim());
-  if (match === null) {
-    return null;
-  }
-  const whole = Number(match[1]);
-  const fraction = Number((match[2] ?? '').padEnd(8, '0'));
-  const baseUnits = whole * USDM_BASE_UNITS_PER_USD + fraction;
-  return Number.isSafeInteger(baseUnits) && baseUnits > 0 ? baseUnits : null;
+  return baseUnitsToWhole(baseUnits).toFixed(2);
 }
 
 function recordReceived(baseUnits: number, channel: PaymentChannel): void {
   void recordSettledPayment({
     direction: 'received',
-    amountUsdm: baseUnits / USDM_BASE_UNITS_PER_USD,
+    amountUsdm: baseUnitsToWhole(baseUnits),
     counterparty: null,
     channel,
     demo: ENV.EXPO_PUBLIC_WALLET_MODE === 'mock',
@@ -78,7 +62,7 @@ function readPayloadBaseUnits(payload: unknown): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
     return DEFAULT_AMOUNT_BASE_UNITS;
   }
-  const baseUnits = Math.round(raw * USDM_BASE_UNITS_PER_USD);
+  const baseUnits = wholeToBaseUnits(raw);
   return Number.isSafeInteger(baseUnits) && baseUnits > 0
     ? baseUnits
     : DEFAULT_AMOUNT_BASE_UNITS;
@@ -170,7 +154,7 @@ export function ReceiveRequestCard({
         check: checkPayment,
         entry: {
           direction: 'received',
-          amountUsdm: baseUnits / USDM_BASE_UNITS_PER_USD,
+          amountUsdm: baseUnitsToWhole(baseUnits),
           counterparty: null,
           channel,
         },
@@ -238,7 +222,7 @@ export function ReceiveRequestCard({
   const submitAmount = useCallback(() => {
     const baseUnits = parseAmountBaseUnits(amountDraft);
     if (baseUnits === null) {
-      setNote('Enter an amount like 20 or 20.50, up to 8 decimals.');
+      setNote(`Enter an amount like 20 or 20.50, up to ${ASSET.precision} decimals.`);
       return;
     }
     setAmountBaseUnits(baseUnits);
@@ -384,7 +368,7 @@ export function ReceiveRequestCard({
       <View style={styles.centered}>
         <SuccessVoice width={64} height={64} />
         <Text style={styles.title}>
-          Received {formatAmount(amountBaseUnits)} USDm in person
+          Received {formatAmount(amountBaseUnits)} {ASSET.displayLabel} in person
         </Text>
         <ActionButton label="Done" variant="primary" onPress={backToCompose} />
       </View>
@@ -429,7 +413,7 @@ export function ReceiveRequestCard({
       <View style={styles.centered}>
         <Text style={styles.title}>Creating your request…</Text>
         <Text style={styles.body}>
-          Asking your node for a {formatAmount(amountBaseUnits)} USDm invoice.
+          Asking your node for a {formatAmount(amountBaseUnits)} {ASSET.displayLabel} invoice.
         </Text>
       </View>
     );
@@ -439,7 +423,7 @@ export function ReceiveRequestCard({
     return (
       <View style={styles.centered}>
         <SuccessVoice width={64} height={64} />
-        <Text style={styles.title}>Received {formatAmount(amountBaseUnits)} USDm</Text>
+        <Text style={styles.title}>Received {formatAmount(amountBaseUnits)} {ASSET.displayLabel}</Text>
         <ActionButton label="Done" variant="primary" onPress={backToCompose} />
       </View>
     );
@@ -461,7 +445,7 @@ export function ReceiveRequestCard({
       <View style={styles.canvas}>
         <Text style={styles.title}>Request ready</Text>
         <Text style={styles.body}>
-          Share your request to receive {formatAmount(amountBaseUnits)} USDm.
+          Share your request to receive {formatAmount(amountBaseUnits)} {ASSET.displayLabel}.
         </Text>
         <View style={styles.invoiceBox}>
           <ScrollView style={styles.invoiceScroll}>
@@ -498,13 +482,13 @@ export function ReceiveRequestCard({
     <View style={styles.panel}>
       <View style={styles.header}>
         <Text style={styles.title}>Request amount</Text>
-        <Text style={styles.body}>Amount in USDm</Text>
+        <Text style={styles.body}>Amount in {ASSET.displayLabel}</Text>
         <TextInput
           style={styles.amountInput}
           value={amountDraft}
           onChangeText={setAmountDraft}
           keyboardType="decimal-pad"
-          accessibilityLabel="Amount in USDm"
+          accessibilityLabel={`Amount in ${ASSET.displayLabel}`}
           selectTextOnFocus
         />
         <Text style={styles.caption}>Use the number keyboard.</Text>

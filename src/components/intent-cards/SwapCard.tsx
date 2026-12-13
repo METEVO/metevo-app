@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
+import { ASSET } from '../../config/asset';
 import { metevoDesignTokens } from '../../design/designTokens';
 import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useSwapFlow } from '../../hooks/useSwapFlow';
@@ -15,20 +16,20 @@ export function SwapCard({ payload, onClearIntent }: IntentCardProps) {
   const busy = ['quoting', 'authorizing', 'executing'].includes(state.stage);
   return (
     <ScrollView contentContainerStyle={styles.canvas} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Buy USDm</Text>
-      <Text style={styles.body}>Pay with sats to receive USDm.</Text>
-      {!enabled && <Text style={styles.notice}>Buying USDm is not enabled on this build.</Text>}
+      <Text style={styles.title}>Buy {ASSET.displayLabel}</Text>
+      <Text style={styles.body}>Pay with sats to receive {ASSET.displayLabel}.</Text>
+      {!enabled && <Text style={styles.notice}>Buying {ASSET.displayLabel} is not enabled on this build.</Text>}
       {state.stage === 'entry' && <>
-        <Text style={styles.body}>Whole USDm to receive</Text>
+        <Text style={styles.body}>Whole {ASSET.displayLabel} to receive</Text>
         <TextInput style={styles.amountInput} value={state.draft} keyboardType="number-pad"
-          accessibilityLabel="Whole USDm to receive" editable={enabled}
+          accessibilityLabel={`Whole ${ASSET.displayLabel} to receive`} editable={enabled}
           onChangeText={(text) => flow.setDraft(text)} />
         <ActionButton label="Review quote" variant="primary" disabled={!enabled} onPress={() => void flow.review()} />
       </>}
       {state.quote !== null && <View style={styles.header}>
         <Text style={styles.value}>You pay: {state.quote.sats} sats</Text>
-        <Text style={styles.value}>You receive: {state.quote.usdAmount} USDm</Text>
-        <Text style={styles.body}>Rate: {state.quote.satsPerUsd} sats per USDm</Text>
+        <Text style={styles.value}>You receive: {state.quote.usdAmount} {ASSET.displayLabel}</Text>
+        <Text style={styles.body}>Rate: {state.quote.satsPerUsd} sats per {ASSET.displayLabel}</Text>
         <Text style={styles.caption}>Fees are not quoted separately by the LSP. Wallet network fees may apply.</Text>
         <Text style={styles.body}>Quote expires: {new Date(state.quote.expiresAt).toLocaleTimeString('en-GB')}</Text>
       </View>}
@@ -38,7 +39,7 @@ export function SwapCard({ payload, onClearIntent }: IntentCardProps) {
         <ActionButton label="Confirm purchase" variant="primary" disabled={!enabled} onPress={() => void flow.confirm()} grow />
       </View>}
       {busy && <Text accessibilityLiveRegion="polite" style={styles.body}>
-        {state.stage === 'quoting' ? 'Getting your quote…' : state.stage === 'authorizing' ? 'Waiting for confirmation…' : 'Checking payment and USDm delivery…'}
+        {state.stage === 'quoting' ? 'Getting your quote…' : state.stage === 'authorizing' ? 'Waiting for confirmation…' : `Checking payment and ${ASSET.displayLabel} delivery…`}
       </Text>}
       {state.stage === 'pending' && <View style={styles.actions}>
         <ActionButton label="Check saved purchase" variant="primary" onPress={() => void flow.resume()} grow />

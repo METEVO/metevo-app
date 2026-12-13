@@ -1,6 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 
+import { ASSET } from '../../config/asset';
 import { IntentId } from '../../types/intents';
 import { ContactsPanel } from '../contacts/ContactsPanel';
 import {
@@ -28,7 +29,7 @@ const IDLE_ACTIONS: { id: IntentId; label: string }[] = [
   { id: 'send-usdm', label: 'Send money' },
   { id: 'create-usdm-invoice', label: 'Receive money' },
   { id: 'contacts', label: 'Contacts' },
-  { id: 'swap', label: 'Buy USDm' },
+  { id: 'swap', label: `Buy ${ASSET.displayLabel}` },
 ];
 
 export interface IntentCardProps {
