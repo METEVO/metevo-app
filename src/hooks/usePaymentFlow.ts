@@ -7,6 +7,7 @@ import {
   createLspInvoiceRelay,
   createMockInvoiceRelay,
 } from '../services/metevo/invoiceRelay';
+import { createNostrInvoiceRelay, getInvoiceService, isNostrTransport } from '../services/metevo/nostr/invoiceService';
 import { findContactByName, isValidNodePubkey } from '../services/metevo/contacts';
 import { PaymentValidationError, describeInvoiceMismatch } from '../services/metevo/paymentGuard';
 import { recordSettledPayment } from '../services/metevo/paymentJournal';
@@ -100,6 +101,13 @@ function journalSettledSend(proposal: PaymentFlowProposal, hash: string, walletK
   });
 }
 
+/** Nostr only: tells the payee the payment landed; a failure never touches the payment result. */
+function receiptForSettledSend(requestId: string, paymentHash: string): void {
+  if (isNostrTransport()) {
+    void getInvoiceService().markPaidAndSendReceipt(requestId, paymentHash);
+  }
+}
+
 export function usePaymentFlow() {
   const { submitPayment, checkPayment, decodeInvoice, wallet } = useWalletSession();
   const watcher = useTransferWatcher();
@@ -186,7 +194,9 @@ export function usePaymentFlow() {
       });
       return relayRef.current;
     }
-    relayRef.current = createLspInvoiceRelay(await loadRelayClient());
+    relayRef.current = isNostrTransport()
+      ? createNostrInvoiceRelay()
+      : createLspInvoiceRelay(await loadRelayClient());
     return relayRef.current;
   }, []);
 
@@ -338,6 +348,11 @@ export function usePaymentFlow() {
         entry: historyEntry,
       });
     }
+    if (isNostrTransport()) {
+      await getInvoiceService().markPaying(proposal.requestId).catch(() => {
+        console.log('[metevo] nostr request could not be marked paying');
+      });
+    }
     let submitted: SubmittedPayment;
     try {
       submitted = await submitPayment({
@@ -382,8 +397,12 @@ export function usePaymentFlow() {
     const result = await safeWatchPayment(() => watcher.watchPayment(submitted.paymentHash!));
     if (result.status === 'settled') {
       journalSettledSend(proposal, submitted.paymentHash, paymentWalletRef.current);
+      receiptForSettledSend(proposal.requestId, submitted.paymentHash);
       enterStage('settled');
     } else if (result.status === 'failed') {
+      if (isNostrTransport()) {
+        void getInvoiceService().markFailed(proposal.requestId);
+      }
       enterStage('failed');
     } else {
       enterStage('unknown');
@@ -404,6 +423,7 @@ export function usePaymentFlow() {
       if (status === 'settled') {
         if (proposal !== null) {
           journalSettledSend(proposal, hash, paymentWalletRef.current);
+          receiptForSettledSend(proposal.requestId, hash);
         } else {
           console.warn('[metevo][journal] missing-proposal');
         }

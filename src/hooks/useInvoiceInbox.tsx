@@ -15,6 +15,9 @@ import {
   MetevoInvoiceInboxEntry,
   MetevoLspError,
 } from '../services/metevo/lsp-api';
+import { createLspInvoiceInbox } from '../services/metevo/invoiceRelay';
+import { createNostrInvoiceInbox, isNostrTransport } from '../services/metevo/nostr/invoiceService';
+import type { InvoiceInbox } from '../services/metevo/nostr/types';
 import { loadRelayClient, relayAvailable } from '../services/metevo/relayClient';
 import { dismissInboxRequest } from '../utils/backActionStack';
 
@@ -45,6 +48,13 @@ interface InvoiceInboxState {
 
 const InvoiceInboxContext = createContext<InvoiceInboxState | null>(null);
 
+/** Picked per call, so the LSP path keeps loading its client exactly as before. */
+async function resolveInvoiceInbox(): Promise<InvoiceInbox> {
+  return isNostrTransport()
+    ? createNostrInvoiceInbox()
+    : createLspInvoiceInbox(await loadRelayClient());
+}
+
 /** Recipient inbox poll: short enough to feel immediate, cheap on a LAN. */
 const INBOX_POLL_INTERVAL_MS = 3_000;
 
@@ -67,7 +77,7 @@ export function InvoiceInboxProvider({
   useEffect(() => {
     setPending(null);
     setError(null);
-    if (!enabled || nodePubkey === null || !relayAvailable()) {
+    if (!enabled || nodePubkey === null || !(isNostrTransport() || relayAvailable())) {
       return undefined;
     }
     let cancelled = false;
@@ -78,7 +88,7 @@ export function InvoiceInboxProvider({
         return;
       }
       try {
-        const inbox = await (await loadRelayClient()).listInvoiceInbox(nodePubkey);
+        const inbox = await (await resolveInvoiceInbox()).list(nodePubkey);
         if (cancelled) {
           return;
         }
@@ -140,8 +150,8 @@ export function InvoiceInboxProvider({
       // Answer the request the card was rendered for, never whichever
       // request happens to be pending now.
       await (
-        await loadRelayClient()
-      ).answerInvoiceRequest({
+        await resolveInvoiceInbox()
+      ).answer({
         requestId,
         recipientPubkey: nodePubkey,
         invoice,
@@ -160,8 +170,8 @@ export function InvoiceInboxProvider({
       return;
     }
     await (
-      await loadRelayClient()
-    ).answerInvoiceRequest({
+      await resolveInvoiceInbox()
+    ).answer({
       requestId: pending.requestId,
       recipientPubkey: nodePubkey,
       invoice: null,
