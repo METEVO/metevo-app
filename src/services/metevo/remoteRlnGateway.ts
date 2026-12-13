@@ -261,7 +261,7 @@ function toTransferInfo(transfer: RlnTransfer): TransferInfo {
 function defaultDependencies(): RemoteRlnGatewayDependencies {
   return {
     async loadRgbProxyEndpoint() {
-      return (await import('./deviceConfig')).loadDeviceWalletConfig().then((config) => config.rgbProxyEndpoint);
+      return (await import('./deviceConfig')).loadRemoteDeviceWalletConfig().then((config) => config.rgbProxyEndpoint);
     },
     async createClient() {
       const baseUrl = ENV.EXPO_PUBLIC_RLN_NODE_URL;
