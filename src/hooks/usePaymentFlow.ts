@@ -68,6 +68,15 @@ export interface PaymentFlowProposal {
 
 const UNKNOWN_RECHECK_INTERVAL_MS = 10_000;
 
+/** A rejected Nostr request must reach a final state, or it would be offered again on every launch. */
+function closeRejectedRequest(requestId: string, outcome: 'failed' | 'expired'): void {
+  if (!isNostrTransport()) {
+    return;
+  }
+  const service = getInvoiceService();
+  void (outcome === 'expired' ? service.expireRequest(requestId) : service.markFailed(requestId));
+}
+
 interface InvoiceRound {
   recipient: string;
   asset: string;
@@ -249,10 +258,12 @@ export function usePaymentFlow() {
         paymentHash = decoded?.paymentHash ?? null;
         if (abandoned()) return;
         if (decoded === null || describeInvoiceMismatch(decoded, expected, null) !== null) {
+          closeRejectedRequest(round.requestId, 'failed');
           failWith('The answer was not a valid invoice for this request. Nothing was paid.');
           return;
         }
         if (!isInvoicePayableAt(decoded, Date.now())) {
+          closeRejectedRequest(round.requestId, 'expired');
           failWith('The invoice expired before you could pay it. Nothing was paid.');
           return;
         }
@@ -401,6 +412,7 @@ export function usePaymentFlow() {
           return;
         }
         if (target.invoice === null) {
+          closeRejectedRequest(target.requestId, 'failed');
           failWith('This payment can no longer be resumed. Nothing was paid.');
           return;
         }
