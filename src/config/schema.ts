@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isAllowedNostrRelayUrl } from '../utils/nostrRelayUrl';
+
 /**
  * Single source of truth for the app's own environment-dependent values.
  *
@@ -72,13 +74,9 @@ const optionalUrl = () =>
     z.string().url().optional(),
   );
 
-const WSS_URL_PATTERN = /^wss:\/\/[a-z0-9.\-]+(:[0-9]{1,5})?(\/\S*)?$/i;
-/** Cleartext ws:// is allowed only for a relay on this machine (adb reverse in development). */
-const LOCAL_WS_URL_PATTERN = /^ws:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?(\/\S*)?$/i;
-
-/** Comma-separated wss:// URLs; entries are trimmed, empties dropped, and an
+/** Comma-separated relay URLs; entries are trimmed, empties dropped, and an
  * unset or empty value yields an empty list. */
-const wssUrlListFromEnv = () =>
+const relayUrlListFromEnv = () =>
   z.preprocess(
     (value) =>
       value === undefined
@@ -93,7 +91,7 @@ const wssUrlListFromEnv = () =>
       z
         .string()
         .refine(
-          (url) => WSS_URL_PATTERN.test(url) || LOCAL_WS_URL_PATTERN.test(url),
+          isAllowedNostrRelayUrl,
           'must be a wss:// URL (ws:// only for localhost or 127.0.0.1)',
         ),
     ),
@@ -167,7 +165,7 @@ const baseAppEnvSchema = z.object({
   /** KaleidoSwap maker base URL; unset leaves maker swaps off. */
   EXPO_PUBLIC_SWAP_MAKER_URL: optionalUrl(),
   /** Nostr relays (comma-separated wss:// URLs; ws:// only for localhost) for invoice request/return. */
-  EXPO_PUBLIC_NOSTR_RELAYS: wssUrlListFromEnv(),
+  EXPO_PUBLIC_NOSTR_RELAYS: relayUrlListFromEnv(),
   /** How invoice requests travel between phones: "lsp" (the LSP relay, the
    * current flow) or "nostr" (needs at least one relay). */
   EXPO_PUBLIC_INVOICE_TRANSPORT: z.enum(['lsp', 'nostr']).default('lsp'),

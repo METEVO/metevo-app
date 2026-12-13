@@ -104,7 +104,10 @@ test('seen rumor set is bounded to the most recent ids', async () => {
   expect(await store.markRumorSeen('rumor-0')).toBe(true);
 });
 
-test('a corrupt file reads as empty', async () => {
+test('a corrupt file is not silently replaced', async () => {
   mockFiles['/docs/invoice-requests.json'] = '{broken';
-  expect(await createInvoiceRequestStore().list()).toEqual([]);
+  const store = createInvoiceRequestStore();
+  await expect(store.list()).rejects.toThrow(/corrupt/);
+  await expect(store.markRumorSeen('rumor-1')).rejects.toThrow(/corrupt/);
+  expect(mockFiles['/docs/invoice-requests.json']).toBe('{broken');
 });

@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 
 import { normalizeContactEmail, normalizeContactPhone } from './contactFields';
+import { isAllowedNostrRelayUrl } from '../../utils/nostrRelayUrl';
 
 /**
  * Local contact book for in-person payment verification.
@@ -111,8 +112,13 @@ function normalizeNostrFields(fields: NostrContactFields = {}): NostrContactFiel
   if (nostrPubkey !== undefined && !isValidNostrPubkey(nostrPubkey)) {
     throw new Error('contact nostr pubkey is invalid');
   }
-  if (fields.relays !== undefined && fields.relays.length > MAX_CONTACT_RELAYS) {
-    throw new Error('contact has too many relays');
+  if (fields.relays !== undefined) {
+    if (
+      fields.relays.length > MAX_CONTACT_RELAYS ||
+      fields.relays.some((relay) => !isAllowedNostrRelayUrl(relay))
+    ) {
+      throw new Error('contact relays are invalid');
+    }
   }
   return {
     ...(nostrPubkey === undefined ? {} : { nostrPubkey }),
@@ -172,7 +178,10 @@ function readIndex(): Promise<StoredContact[]> {
       isOptionalString(entry.phone) &&
       isOptionalString(entry.email) &&
       isOptionalString(entry.nostrPubkey) &&
-      (entry.relays === undefined || Array.isArray(entry.relays)),
+      (entry.relays === undefined ||
+        (Array.isArray(entry.relays) &&
+          entry.relays.length <= MAX_CONTACT_RELAYS &&
+          entry.relays.every((relay) => typeof relay === 'string' && isAllowedNostrRelayUrl(relay)))),
   );
 }
 

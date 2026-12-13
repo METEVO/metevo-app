@@ -1,4 +1,5 @@
 import { ENV } from '../../../config/env';
+import { ASSET } from '../../../config/asset';
 import type { MetevoInvoiceInboxEntry, MetevoInvoiceRelayResponse } from '../lsp-api';
 import type { StoredContact } from '../contacts';
 import type { InvoiceRelay } from '../invoiceRelay';
@@ -474,6 +475,13 @@ export function createInvoiceService(deps: InvoiceServiceDeps): InvoiceService {
       }
       if (record.expiresAt <= deps.now()) {
         throw new Error('this request has expired');
+      }
+      if (
+        record.assetId !== null &&
+        ASSET.assetId !== null &&
+        record.assetId !== ASSET.assetId
+      ) {
+        throw new Error('this request is for a different asset');
       }
       if (!params.declined && (params.invoice === null || params.invoice === '')) {
         throw new Error('an invoice is required to accept a request');

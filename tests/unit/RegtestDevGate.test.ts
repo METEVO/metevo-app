@@ -43,7 +43,12 @@ afterEach(() => {
 function loadWith(dev: boolean, env: Record<string, string>) {
   jest.resetModules();
   globalWithDev.__DEV__ = dev;
-  process.env = { ...originalEnv, ...env };
+  const network = env.EXPO_PUBLIC_WALLET_NETWORK ?? 'regtest';
+  process.env = {
+    ...originalEnv,
+    ...(network === 'regtest' ? {} : { EXPO_PUBLIC_ASSET_ID: 'rgb:test-asset' }),
+    ...env,
+  };
   return {
     secureStore: require('../../src/services/metevo/secure-store'),
     deviceConfig: require('../../src/services/metevo/deviceConfig'),

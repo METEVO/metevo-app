@@ -57,21 +57,27 @@ function emptySnapshot(): StoreSnapshot {
 }
 
 function parseSnapshot(raw: string): StoreSnapshot {
+  let parsed: Partial<StoreSnapshot> | null;
   try {
-    const parsed = JSON.parse(raw) as Partial<StoreSnapshot> | null;
-    if (parsed === null || typeof parsed !== 'object' || typeof parsed.records !== 'object' || parsed.records === null) {
-      return emptySnapshot();
-    }
-    return {
-      version: STORE_VERSION,
-      records: parsed.records,
-      seenRumors: Array.isArray(parsed.seenRumors)
-        ? parsed.seenRumors.filter((id): id is string => typeof id === 'string')
-        : [],
-    };
+    parsed = JSON.parse(raw) as Partial<StoreSnapshot> | null;
   } catch {
-    return emptySnapshot();
+    throw new Error('invoice request store is corrupt');
   }
+  if (
+    parsed === null ||
+    typeof parsed !== 'object' ||
+    typeof parsed.records !== 'object' ||
+    parsed.records === null
+  ) {
+    throw new Error('invoice request store is corrupt');
+  }
+  return {
+    version: STORE_VERSION,
+    records: parsed.records,
+    seenRumors: Array.isArray(parsed.seenRumors)
+      ? parsed.seenRumors.filter((id): id is string => typeof id === 'string')
+      : [],
+  };
 }
 
 async function readSnapshot(): Promise<StoreSnapshot> {

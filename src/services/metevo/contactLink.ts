@@ -5,6 +5,7 @@ import {
 } from './contactFields';
 import { decode, npubEncode } from 'nostr-tools/nip19';
 
+import { isAllowedNostrRelayUrl } from '../../utils/nostrRelayUrl';
 import { isValidNodePubkey, isValidNostrPubkey, MAX_CONTACT_RELAYS } from './contacts';
 
 export {
@@ -29,7 +30,6 @@ export interface SharedContact {
 }
 
 const MAX_RELAY_URL_CHARACTERS = 200;
-const RELAY_URL_PATTERN = /^wss?:\/\/[^\s/?#&=]+(?:\/[^\s?#&=]*)?$/i;
 
 export const MAX_CONTACT_NAME_CHARACTERS = 64;
 export const MAX_CONTACT_NAME_BYTES = 128;
@@ -79,7 +79,7 @@ function normalizeRelays(relays: string[]): string[] {
   const unique = [...new Set(relays.map((relay) => relay.trim()))];
   if (
     unique.length > MAX_CONTACT_RELAYS ||
-    unique.some((relay) => relay.length > MAX_RELAY_URL_CHARACTERS || !RELAY_URL_PATTERN.test(relay))
+    unique.some((relay) => relay.length > MAX_RELAY_URL_CHARACTERS || !isAllowedNostrRelayUrl(relay))
   ) {
     throw new ContactLinkError('malformed', 'The contact link has invalid relays.');
   }

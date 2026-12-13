@@ -315,6 +315,14 @@ export class ContactImportController {
         this.publish({ ...active, stage: 'duplicate', error: 'This contact was deleted. Open the link again to add it.' });
         return;
       }
+      const shared = sharedNostrFields(active.contact ?? undefined);
+      // Never let a re-imported link replace an existing messaging identity;
+      // only fill it in, or refresh relays for the same npub.
+      const nostrUpdate =
+        shared !== undefined &&
+        (existing.nostrPubkey === undefined || existing.nostrPubkey === shared.nostrPubkey)
+          ? shared
+          : undefined;
       await this.store.rememberContact(
         existing.name,
         existing.nodePubkey,
@@ -322,7 +330,7 @@ export class ContactImportController {
           phone: active.detailUpdate.phone ?? existing.phone,
           email: active.detailUpdate.email ?? existing.email,
         },
-        sharedNostrFields(active.contact ?? undefined),
+        nostrUpdate,
       );
       this.log('import:details-updated');
       this.publish({ ...active, name: existing.name, existingName: existing.name, stage: 'updated', error: null });

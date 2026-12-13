@@ -257,7 +257,7 @@ export function usePaymentFlow() {
         const decoded = await decodeInvoice(round.invoice).catch(() => null);
         paymentHash = decoded?.paymentHash ?? null;
         if (abandoned()) return;
-        if (decoded === null || describeInvoiceMismatch(decoded, expected, null) !== null) {
+        if (decoded === null || describeInvoiceMismatch(decoded, expected, ASSET.assetId) !== null) {
           closeRejectedRequest(round.requestId, 'failed');
           failWith('The answer was not a valid invoice for this request. Nothing was paid.');
           return;
@@ -348,7 +348,7 @@ export function usePaymentFlow() {
         const request = await relay.requestInvoice({
           recipientPubkey,
           senderPubkey: wallet?.nodePubkey ?? null,
-          assetId: null,
+          assetId: ASSET.assetId,
           amountUsd: intent.amount,
         });
         if (abandoned()) return;
@@ -422,7 +422,7 @@ export function usePaymentFlow() {
         }
         const decoded = await decodeInvoice(target.invoice).catch(() => null);
         if (abandoned()) return;
-        const paymentHash = decoded?.paymentHash ?? target.paymentHash;
+        const paymentHash = target.paymentHash ?? decoded?.paymentHash ?? null;
         setProposal({
           ...round,
           invoice: target.invoice,
@@ -501,9 +501,12 @@ export function usePaymentFlow() {
       });
     }
     if (isNostrTransport()) {
-      await getInvoiceService().markPaying(proposal.requestId).catch(() => {
-        console.log('[metevo] nostr request could not be marked paying');
-      });
+      try {
+        await getInvoiceService().markPaying(proposal.requestId);
+      } catch {
+        failWith('Could not record this payment attempt. Nothing was sent.');
+        return;
+      }
     }
     let submitted: SubmittedPayment;
     try {
@@ -518,6 +521,9 @@ export function usePaymentFlow() {
       );
       if (cause instanceof PaymentValidationError) {
         // The node refused the invoice before sending anything.
+        if (isNostrTransport()) {
+          void getInvoiceService().markFailed(proposal.requestId);
+        }
         failWith('The invoice does not match what you reviewed. Nothing was paid.');
         return;
       }

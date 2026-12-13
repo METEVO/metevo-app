@@ -7,6 +7,10 @@ import { HEX64_PATTERN, type NostrIdentity } from './types';
 
 export const NOSTR_SECRET_STORE_KEY = 'metevo.nostr.secret.v1';
 
+const NOSTR_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
+
 let cachedIdentity: Promise<NostrIdentity> | null = null;
 
 /** @noble/* (used by nostr-tools) draws randomness from globalThis.crypto, which Hermes lacks. */
@@ -29,13 +33,17 @@ function identityFromSecretKey(secretKey: Uint8Array): NostrIdentity {
 }
 
 async function readOrCreateIdentity(): Promise<NostrIdentity> {
-  const stored = await SecureStore.getItemAsync(NOSTR_SECRET_STORE_KEY);
+  const stored = await SecureStore.getItemAsync(NOSTR_SECRET_STORE_KEY, NOSTR_STORE_OPTIONS);
   if (stored !== null && HEX64_PATTERN.test(stored)) {
     return identityFromSecretKey(hexToBytes(stored));
   }
   ensureCryptoRandom();
   const secretKey = generateSecretKey();
-  await SecureStore.setItemAsync(NOSTR_SECRET_STORE_KEY, bytesToHex(secretKey));
+  await SecureStore.setItemAsync(
+    NOSTR_SECRET_STORE_KEY,
+    bytesToHex(secretKey),
+    NOSTR_STORE_OPTIONS,
+  );
   return identityFromSecretKey(secretKey);
 }
 

@@ -61,11 +61,13 @@ describe('contact links with a Nostr identity', () => {
     expect(() => decodeContactLink(base + relay('a.io') + relay('b.io') + relay('c.io') + relay('d.io'))).toThrow(
       expect.objectContaining({ code: 'malformed' }),
     );
-    for (const bad of ['https://a.io', 'wss://', 'relay.io', 'wss://a io']) {
+    for (const bad of ['https://a.io', 'wss://', 'relay.io', 'wss://a io', 'ws://evil.example', 'ws://10.0.0.1:7777']) {
       expect(() => decodeContactLink(base + '&relay=' + encodeURIComponent(bad))).toThrow(
         expect.objectContaining({ code: 'malformed' }),
       );
     }
+    expect(decodeContactLink(base + '&relay=' + encodeURIComponent('ws://127.0.0.1:7777')).relays)
+      .toEqual(['ws://127.0.0.1:7777']);
   });
 
   it('refuses to encode an invalid nostr key or too many relays', () => {

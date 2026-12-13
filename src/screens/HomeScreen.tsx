@@ -140,10 +140,10 @@ function HomeShell({ session }: { session: WalletSession }) {
     if (resumeCheckedRef.current || !walletReady || !isNostrTransport()) {
       return;
     }
-    resumeCheckedRef.current = true;
     if (intent !== null || voice.phase !== 'idle') {
       return;
     }
+    resumeCheckedRef.current = true;
     void prepareOutgoingResume({
       service: getInvoiceService(),
       findContactNameByNodePubkey: async (nodePubkey) => (await findContactByPubkey(nodePubkey))?.name ?? null,
