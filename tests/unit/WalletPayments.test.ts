@@ -381,4 +381,32 @@ describe('getMetevoWalletStatus btcSpendableSat', () => {
     const status = await getMetevoWalletStatus(account as never, 'rgb:usdm-asset');
     expect(status.btcSpendableSat).toBe(51_200);
   });
+
+  test('does not mark an Opening RGB channel as unreachable (usdmChannelOpen stays false)', async () => {
+    const { getMetevoWalletStatus } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const account = {
+      getNodeInfo: jest.fn().mockResolvedValue({ pubkey: 'node-pk' }),
+      getBalanceDetails: jest.fn().mockResolvedValue({ vanilla: { spendable: 0 } }),
+      getTokenBalance: jest.fn().mockResolvedValue(0),
+      listChannels: jest.fn().mockResolvedValue({
+        channels: [
+          {
+            channel_id: 'rgb-opening',
+            peer_pubkey: 'peer-1',
+            asset_id: 'rgb:usdm-asset',
+            asset_local_amount: 0,
+            status: 'Opening',
+            ready: false,
+            is_usable: false,
+          },
+        ],
+      }),
+    };
+
+    const status = await getMetevoWalletStatus(account as never, 'rgb:usdm-asset');
+    expect(status.usdmChannelReady).toBe(false);
+    expect(status.usdmChannelOpen).toBe(false);
+  });
 });

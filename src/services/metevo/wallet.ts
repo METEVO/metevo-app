@@ -179,8 +179,13 @@ export async function getMetevoWalletStatus(
       (c: any) => c?.peer_pubkey && (c.is_usable ?? c.ready) === true &&
         (c.asset_id ?? null) === effectiveAssetId,
     );
+    // A channel still confirming on-chain ("Opening") is not unreachable:
+    // keep the UI on "Opening your channel…" until it has opened at least once.
     usdmChannelOpen = list.some(
-      (c: any) => (c?.asset_id ?? null) === effectiveAssetId && c?.status !== 'Closing',
+      (c: any) =>
+        (c?.asset_id ?? null) === effectiveAssetId &&
+        c?.status !== 'Closing' &&
+        c?.status !== 'Opening',
     );
   }
 
