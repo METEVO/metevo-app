@@ -25,6 +25,7 @@ MAKER_ASSET_ID=rgb:... \
 MAKER_ASSET_TICKER=USDM \
 MAKER_ASSET_PRECISION=8 \
 MAKER_ASSET_PER_SAT=100000 \        # raw units the maker sends per sat
+MAKER_HTLC_MIN_MSAT=3000000 \        # node minimum added to the taker debit
 MAKER_API_PORT=9090 \
 npm run maker:regtest
 ```
