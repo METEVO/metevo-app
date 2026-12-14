@@ -63,15 +63,19 @@ retried automatically.
 
 ## 4. Checks
 
-- BTC → asset completes on regtest; taker asset balance increases.
-- Asset → BTC completes in the other direction.
+- BTC (sats) → asset completes on regtest; taker asset balance increases and the
+  received amount appears in History.
 - Expired quote, wrong swapstring, refused whitelist, double tap and app kill
   during execution do not send twice.
-- The same client works against the public signet maker once it has liquidity;
-  only the URL changes.
+- Stuck pending swaps can be checked again or abandoned after checking.
 
-## Current limit
+## Current limits
 
-The public signet maker has no USDT inventory and its atomic status endpoint is
-unhealthy, so the live signet run is blocked. Use regtest until the public
-maker is healthy.
+- This step implements **sats → asset** only. Reverse **asset → BTC** swaps and
+  pre-quote channel-capacity checks remain tracked in issue #82.
+- The client targets the KaleidoSwap v1 maker paths (`/market/*`, `/swaps/*`).
+  When the public signet maker resumes on v2 (`/v2/*`), the client endpoints
+  will need a v2 adapter rather than a URL-only switch.
+- The public signet maker currently has no RGB USDT inventory, so live signet
+  runs remain blocked on the public maker. Use regtest or our own signet maker
+  until public liquidity returns.

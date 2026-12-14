@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
-import { ASSET } from '../config/asset';
+import { ASSET, baseUnitsToWhole } from '../config/asset';
 import { ENV } from '../config/env';
+import { recordSettledPayment } from '../services/metevo/paymentJournal';
 import { createKaleidoMakerClient, type KaleidoMarketAsset } from '../services/swap/kaleidoMaker';
 import { KaleidoSwapFlow } from '../services/swap/kaleidoSwap';
 import { createKaleidoSwapStore } from '../services/swap/kaleidoSwapStore';
 import { announceForAccessibility, speakEnglish } from '../utils/speaker';
 import { useWalletSession } from './useWalletSession';
+
+function formatSpokenAsset(rawAmount: number): string {
+  const whole = baseUnitsToWhole(rawAmount);
+  const full = whole.toFixed(ASSET.precision);
+  const trimmed = full.replace(/(\.\d{2,}?)0+$/, '$1');
+  return `${trimmed} ${ASSET.spokenName}`;
+}
 
 export function isKaleidoSwapEnabled(): boolean {
   return (
@@ -74,6 +82,23 @@ export function useKaleidoSwap() {
       announce(text) {
         speakEnglish(text);
         announceForAccessibility(text);
+      },
+      formatAsset: formatSpokenAsset,
+      expectedAssetId: () => ASSET.assetId,
+      async onCompleted(quote, init) {
+        await recordSettledPayment(
+          {
+            paymentKey: init.paymentHash,
+            direction: 'received',
+            amountUsdm: baseUnitsToWhole(quote.assetAmount),
+            counterparty: `${ASSET.displayLabel} swap`,
+            channel: 'remote',
+            demo: false,
+          },
+          new Date(),
+          quote.assetId,
+        );
+        await sessionRef.current.refreshWallet().catch(() => undefined);
       },
       now: Date.now,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

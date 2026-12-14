@@ -94,7 +94,12 @@ export function KaleidoSwapCard({ onClearIntent }: IntentCardProps) {
       )}
       {state.stage === 'pending' && (
         <View style={styles.actions}>
-          <ActionButton label="Check swap" variant="primary" onPress={() => void flow.resume()} grow />
+          {state.init !== null && (
+            <ActionButton label="Check swap" variant="primary" onPress={() => void flow.resume()} grow />
+          )}
+          {state.canAbandon && (
+            <ActionButton label="Abandon swap" variant="outlined" onPress={() => void flow.abandon()} grow />
+          )}
         </View>
       )}
       {state.stage === 'failed' && (
