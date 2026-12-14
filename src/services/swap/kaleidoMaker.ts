@@ -66,7 +66,10 @@ const quoteResponseSchema = z
   .passthrough();
 
 const initResponseSchema = z
-  .object({ swapstring: z.string().min(1), payment_hash: z.string().min(1) })
+  .object({
+    swapstring: z.string().min(1),
+    payment_hash: z.string().regex(/^[0-9a-f]{64}$/i),
+  })
   .passthrough();
 
 const statusResponseSchema = z
@@ -81,6 +84,8 @@ export class KaleidoMakerError extends Error {
 }
 
 const BTC_ASSET_ID = 'btc';
+/** Upper bound on the RLN node's minimum swap HTLC overhead added to from_asset.amount. */
+const MAX_NODE_HTLC_OVERHEAD_MSAT = 10_000_000;
 
 function normalizeBaseUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
@@ -181,10 +186,12 @@ export function createKaleidoMakerClient(config: KaleidoMakerConfig) {
         to_asset: { asset_id: assetId, layer: 'RGB_LN' },
       });
       const paySats = response.from_asset.amount / 1000;
+      const overheadMsat = response.from_asset.amount - amountMsat;
       if (
         response.from_asset.asset_id.toLowerCase() !== BTC_ASSET_ID ||
         !Number.isSafeInteger(response.from_asset.amount) ||
-        response.from_asset.amount < amountMsat ||
+        overheadMsat < 0 ||
+        overheadMsat > MAX_NODE_HTLC_OVERHEAD_MSAT ||
         response.from_asset.amount % 1000 !== 0 ||
         !Number.isSafeInteger(paySats) ||
         response.to_asset.asset_id !== assetId ||

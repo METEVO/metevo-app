@@ -82,4 +82,26 @@ describe('Kaleido maker client', () => {
       client.init({ rfqId: 'r', assetId: ASSET, sats: 1, paySats: 1, assetAmount: 100, feeAssetAmount: null, expiresAt: Date.now() + 60_000 }),
     ).rejects.toThrow(/swapstring/);
   });
+
+  test('rejects a quote with excessive node HTLC overhead', async () => {
+    const fetchImpl = jest.fn(async () => response({
+      rfq_id: 'rfq-hi',
+      from_asset: { asset_id: 'BTC', amount: 50_000_000, layer: 'BTC_LN' },
+      to_asset: { asset_id: ASSET, amount: 100, layer: 'RGB_LN' },
+      expires_at: Math.floor(Date.now() / 1000) + 60,
+    }));
+    const client = createKaleidoMakerClient({ baseUrl: 'http://maker', fetchImpl });
+    await expect(client.quote(ASSET, 1_000)).rejects.toThrow(/different swap terms/);
+  });
+
+  test('rejects an init response with a malformed payment hash', async () => {
+    const fetchImpl = jest.fn(async () => response({
+      swapstring: `1000000/btc/100/${ASSET}/1/not-a-hash`,
+      payment_hash: 'not-a-hash',
+    }));
+    const client = createKaleidoMakerClient({ baseUrl: 'http://maker', fetchImpl });
+    await expect(
+      client.init({ rfqId: 'r', assetId: ASSET, sats: 1_000, paySats: 1_000, assetAmount: 100, feeAssetAmount: null, expiresAt: Date.now() + 60_000 }),
+    ).rejects.toThrow(/unexpected response shape/);
+  });
 });

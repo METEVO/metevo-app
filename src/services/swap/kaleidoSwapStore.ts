@@ -27,6 +27,50 @@ export interface KaleidoSwapStore {
 }
 
 const FILE = 'kaleido-swap.json';
+const STAGES: ReadonlySet<string> = new Set<KaleidoSwapStage>([
+  'entry',
+  'quoting',
+  'review',
+  'authorizing',
+  'executing',
+  'pending',
+  'completed',
+  'failed',
+]);
+
+function isQuote(value: unknown): value is KaleidoQuote {
+  if (typeof value !== 'object' || value === null) return false;
+  const q = value as Record<string, unknown>;
+  return (
+    typeof q.rfqId === 'string' &&
+    q.rfqId.length > 0 &&
+    typeof q.assetId === 'string' &&
+    q.assetId.length > 0 &&
+    typeof q.sats === 'number' &&
+    Number.isSafeInteger(q.sats) &&
+    q.sats > 0 &&
+    typeof q.paySats === 'number' &&
+    Number.isSafeInteger(q.paySats) &&
+    q.paySats >= q.sats &&
+    typeof q.assetAmount === 'number' &&
+    Number.isSafeInteger(q.assetAmount) &&
+    q.assetAmount > 0 &&
+    (q.feeAssetAmount === null || (typeof q.feeAssetAmount === 'number' && Number.isSafeInteger(q.feeAssetAmount))) &&
+    typeof q.expiresAt === 'number' &&
+    Number.isFinite(q.expiresAt)
+  );
+}
+
+function isInit(value: unknown): value is KaleidoSwapInit {
+  if (typeof value !== 'object' || value === null) return false;
+  const i = value as Record<string, unknown>;
+  return (
+    typeof i.swapstring === 'string' &&
+    i.swapstring.length > 0 &&
+    typeof i.paymentHash === 'string' &&
+    i.paymentHash.length > 0
+  );
+}
 
 function isRecord(value: unknown): value is KaleidoSwapRecord {
   if (typeof value !== 'object' || value === null) return false;
@@ -34,14 +78,17 @@ function isRecord(value: unknown): value is KaleidoSwapRecord {
   return (
     record.version === 1 &&
     typeof record.stage === 'string' &&
+    STAGES.has(record.stage) &&
     typeof record.updatedAt === 'number' &&
-    (record.quote === null || typeof record.quote === 'object') &&
-    (record.init === null || typeof record.init === 'object') &&
+    Number.isFinite(record.updatedAt) &&
+    (record.quote === null || isQuote(record.quote)) &&
+    (record.init === null || isInit(record.init)) &&
     (record.note === null || typeof record.note === 'string')
   );
 }
 
-/** Durable enough to resume after a kill: atomic replace, no secrets. */
+/** Durable enough to resume after a kill: atomic replace, no secrets.
+ * Fails closed on a corrupt file so an in-flight swap is never silently erased. */
 export function createKaleidoSwapStore(): KaleidoSwapStore {
   return {
     async load() {
@@ -52,9 +99,12 @@ export function createKaleidoSwapStore(): KaleidoSwapStore {
       try {
         parsed = JSON.parse(raw);
       } catch {
-        return null;
+        throw new Error('saved swap record is corrupt');
       }
-      return isRecord(parsed) ? parsed : null;
+      if (!isRecord(parsed)) {
+        throw new Error('saved swap record is invalid');
+      }
+      return parsed;
     },
     async save(record) {
       const path = `${FileSystem.documentDirectory ?? ''}${FILE}`;
