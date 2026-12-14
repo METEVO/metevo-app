@@ -10,6 +10,7 @@ function quote(overrides: Partial<KaleidoQuote> = {}): KaleidoQuote {
     rfqId: 'rfq',
     assetId: ASSET,
     sats: 1_000,
+    paySats: 1_000,
     assetAmount: 100,
     feeAssetAmount: 0,
     expiresAt: Date.now() + 60_000,

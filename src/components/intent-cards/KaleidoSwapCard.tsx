@@ -43,17 +43,22 @@ export function KaleidoSwapCard({ onClearIntent }: IntentCardProps) {
       )}
       {state.quote !== null && (
         <View style={styles.header}>
-          <Text style={styles.value}>You pay: {state.quote.sats} sats</Text>
+          <Text style={styles.value}>You pay: {state.quote.paySats} sats</Text>
           <Text style={styles.value}>
             You receive: {amountText(state.quote.assetAmount)} {ASSET.displayLabel}
           </Text>
           <Text style={styles.body}>
-            Rate: {(state.quote.sats / baseUnitsToWhole(state.quote.assetAmount)).toFixed(2)} sats per{' '}
+            Rate: {(state.quote.paySats / baseUnitsToWhole(state.quote.assetAmount)).toFixed(2)} sats per{' '}
             {ASSET.displayLabel}
           </Text>
           {state.quote.feeAssetAmount !== null && (
             <Text style={styles.caption}>
               Maker fee: {amountText(state.quote.feeAssetAmount)} {ASSET.displayLabel}
+            </Text>
+          )}
+          {state.quote.paySats > state.quote.sats && (
+            <Text style={styles.caption}>
+              Node swap fee: {state.quote.paySats - state.quote.sats} sats
             </Text>
           )}
           <Text style={styles.caption}>

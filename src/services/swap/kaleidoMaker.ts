@@ -17,8 +17,10 @@ export interface KaleidoMarketAsset {
 export interface KaleidoQuote {
   rfqId: string;
   assetId: string;
-  /** Sats the taker pays over Lightning. */
+  /** Sats the swap transfers before the node's minimum HTLC fee. */
   sats: number;
+  /** Sats actually debited by the node, including its minimum swap HTLC. */
+  paySats: number;
   /** Raw asset units the taker receives. */
   assetAmount: number;
   /** Raw fee, when the maker reports it. */
@@ -178,9 +180,13 @@ export function createKaleidoMakerClient(config: KaleidoMakerConfig) {
         from_asset: { asset_id: 'BTC', layer: 'BTC_LN', amount: amountMsat },
         to_asset: { asset_id: assetId, layer: 'RGB_LN' },
       });
+      const paySats = response.from_asset.amount / 1000;
       if (
         response.from_asset.asset_id.toLowerCase() !== BTC_ASSET_ID ||
-        response.from_asset.amount !== amountMsat ||
+        !Number.isSafeInteger(response.from_asset.amount) ||
+        response.from_asset.amount < amountMsat ||
+        response.from_asset.amount % 1000 !== 0 ||
+        !Number.isSafeInteger(paySats) ||
         response.to_asset.asset_id !== assetId ||
         !Number.isSafeInteger(response.to_asset.amount) ||
         response.to_asset.amount <= 0
@@ -195,6 +201,7 @@ export function createKaleidoMakerClient(config: KaleidoMakerConfig) {
         rfqId: response.rfq_id,
         assetId,
         sats,
+        paySats,
         assetAmount: response.to_asset.amount,
         feeAssetAmount: response.fee?.final_fee ?? null,
         expiresAt,
@@ -208,7 +215,7 @@ export function createKaleidoMakerClient(config: KaleidoMakerConfig) {
       const response = await call('POST', '/swaps/init', initResponseSchema, {
         rfq_id: quote.rfqId,
         from_asset: BTC_ASSET_ID,
-        from_amount: quote.sats * 1000,
+        from_amount: quote.paySats * 1000,
         to_asset: quote.assetId,
         to_amount: quote.assetAmount,
       });

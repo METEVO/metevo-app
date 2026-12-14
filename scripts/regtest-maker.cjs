@@ -19,6 +19,7 @@ const ASSET_ID = process.env.MAKER_ASSET_ID ?? '';
 const ASSET_TICKER = process.env.MAKER_ASSET_TICKER ?? 'USDT';
 const ASSET_PRECISION = Number(process.env.MAKER_ASSET_PRECISION ?? 8);
 const ASSET_PER_SAT = Number(process.env.MAKER_ASSET_PER_SAT ?? 100000);
+const HTLC_MIN_MSAT = Number(process.env.MAKER_HTLC_MIN_MSAT ?? 3_000_000);
 const QUOTE_TTL_MS = 60_000;
 const TIMEOUT_SEC = 3600;
 
@@ -150,14 +151,15 @@ async function route(request, response) {
       if (sats <= 0) return json(response, 422, { detail: 'amount is below one sat' });
       const assetAmount = Math.floor(sats * ASSET_PER_SAT);
       if (assetAmount <= 0) return json(response, 422, { detail: 'amount is below one asset unit' });
+      const payMsat = sats * 1000 + HTLC_MIN_MSAT;
       const rfqId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const expiresAt = Date.now() + QUOTE_TTL_MS;
-      quotes.set(rfqId, { sats, assetAmount, expiresAt });
+      quotes.set(rfqId, { sats, payMsat, assetAmount, expiresAt });
       return json(response, 200, {
         rfq_id: rfqId,
-        from_asset: { asset_id: 'BTC', name: 'Bitcoin', ticker: 'BTC', layer: 'BTC_LN', amount: fromAmountMsat, precision: 11 },
+        from_asset: { asset_id: 'BTC', name: 'Bitcoin', ticker: 'BTC', layer: 'BTC_LN', amount: payMsat, precision: 11 },
         to_asset: { asset_id: ASSET_ID, name: ASSET_TICKER, ticker: ASSET_TICKER, layer: 'RGB_LN', amount: assetAmount, precision: ASSET_PRECISION },
-        price: Math.round(fromAmountMsat / assetAmount),
+        price: Math.round(payMsat / assetAmount),
         fee: { base_fee: 0, variable_fee: 0, fee_rate: 0, final_fee: 0, fee_asset: ASSET_ID, fee_asset_precision: ASSET_PRECISION },
         timestamp: Math.floor(Date.now() / 1000),
         expires_at: Math.floor(expiresAt / 1000),
@@ -169,7 +171,7 @@ async function route(request, response) {
       if (!quote || quote.expiresAt <= Date.now()) {
         return json(response, 409, { detail: 'quote expired or unknown' });
       }
-      if (Number(body?.to_amount) !== quote.assetAmount || Number(body?.from_amount) !== quote.sats * 1000) {
+      if (Number(body?.to_amount) !== quote.assetAmount || Number(body?.from_amount) !== quote.payMsat) {
         return json(response, 400, { detail: 'terms do not match the quote' });
       }
       const init = await nodeCall('POST', '/makerinit', {

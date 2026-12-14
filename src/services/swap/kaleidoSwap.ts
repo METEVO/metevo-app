@@ -109,7 +109,7 @@ export class KaleidoSwapFlow {
       const quote = await this.ports.quote(sats);
       if (run !== this.generation) return;
       this.update({ stage: 'review', quote });
-      this.ports.announce(`You pay ${quote.sats} sats and receive ${quote.assetAmount} units.`);
+      this.ports.announce(`You pay ${quote.paySats} sats and receive ${quote.assetAmount} units.`);
       await this.persist();
     } catch {
       if (run === this.generation) {
@@ -128,7 +128,7 @@ export class KaleidoSwapFlow {
     const run = ++this.generation;
     this.update({ stage: 'authorizing', note: null });
     try {
-      await this.ports.authorize(`Swap ${quote.sats} sats for ${quote.assetAmount} ${quote.assetId}`);
+      await this.ports.authorize(`Swap ${quote.paySats} sats for ${quote.assetAmount} ${quote.assetId}`);
     } catch {
       if (run === this.generation) this.update({ stage: 'review', note: 'Not confirmed. Nothing was submitted.' });
       return;
