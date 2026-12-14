@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { ASSET } from '../../config/asset';
 import { metevoDesignTokens } from '../../design/designTokens';
 import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
@@ -21,7 +21,7 @@ function LspSwapCard({ payload, onClearIntent }: IntentCardProps) {
   const styles = useThemedStyles(makeStyles);
   const busy = ['quoting', 'authorizing', 'executing'].includes(state.stage);
   return (
-    <ScrollView contentContainerStyle={styles.canvas} keyboardShouldPersistTaps="handled">
+    <View style={styles.canvas}>
       <Text style={styles.title}>Buy {ASSET.displayLabel}</Text>
       <Text style={styles.body}>Pay with sats to receive {ASSET.displayLabel}.</Text>
       {!enabled && <Text style={styles.notice}>Buying {ASSET.displayLabel} is not enabled on this build.</Text>}
@@ -53,7 +53,7 @@ function LspSwapCard({ payload, onClearIntent }: IntentCardProps) {
       </View>}
       {state.stage === 'failed' && <ActionButton label="Back to amount" variant="outlined" onPress={() => flow.edit()} />}
       <ActionButton label={state.stage === 'completed' ? 'Done' : 'Close'} variant="outlined" onPress={() => onClearIntent?.()} />
-    </ScrollView>
+    </View>
   );
 }
 
