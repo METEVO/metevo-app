@@ -4,12 +4,18 @@ import { ASSET } from '../../config/asset';
 import { metevoDesignTokens } from '../../design/designTokens';
 import { MetevoTheme, useThemedStyles } from '../../design/ThemeContext';
 import { useSwapFlow } from '../../hooks/useSwapFlow';
+import { isKaleidoSwapEnabled } from '../../hooks/useKaleidoSwap';
+import { KaleidoSwapCard } from './KaleidoSwapCard';
 import { parseSwapStart } from '../../services/swap/swapPayload';
 import { layout, scale } from '../styles';
 import { ActionButton } from '../ui/ActionButton';
 import { IntentCardProps } from './IntentCard';
 
-export function SwapCard({ payload, onClearIntent }: IntentCardProps) {
+export function SwapCard(props: IntentCardProps) {
+  return isKaleidoSwapEnabled() ? <KaleidoSwapCard {...props} /> : <LspSwapCard {...props} />;
+}
+
+function LspSwapCard({ payload, onClearIntent }: IntentCardProps) {
   const start = useMemo(() => parseSwapStart(payload), [payload]);
   const { flow, state, enabled } = useSwapFlow(start);
   const styles = useThemedStyles(makeStyles);

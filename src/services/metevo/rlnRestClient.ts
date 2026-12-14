@@ -151,6 +151,7 @@ export interface RlnRestClient {
   decodeLnInvoicePaymentHash(invoice: string): Promise<string>;
   sendPayment(invoice: string): Promise<{ paymentHash: string | null; status: string }>;
   connectPeer(peerUri: string): Promise<void>;
+  whitelistSwap(swapstring: string): Promise<void>;
   refreshTransfers(): Promise<void>;
   listTransfers(assetId: string): Promise<RlnTransfer[]>;
 }
@@ -296,6 +297,10 @@ export function createRlnRestClient(config: RlnRestClientConfig): RlnRestClient 
 
     async connectPeer(peerUri) {
       await call('POST', '/connectpeer', anyBody, { peer_pubkey_and_addr: peerUri });
+    },
+
+    async whitelistSwap(swapstring) {
+      await call('POST', '/taker', anyBody, { swapstring });
     },
 
     async refreshTransfers() {

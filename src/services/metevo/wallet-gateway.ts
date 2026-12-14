@@ -109,6 +109,8 @@ export interface WalletSessionGateway {
   hasUsableChannelWith(peerPubkey: string): Promise<boolean>;
   /** Opens the LDK peer session (pubkey@host:port) for a direct payment. */
   connectPeer(peerUri: string): Promise<void>;
+  /** Taker side of an atomic swap: authorize the exact swapstring on our node. */
+  whitelistSwap?(swapstring: string): Promise<void>;
   shutdown(): Promise<void>;
 }
 

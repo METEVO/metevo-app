@@ -154,6 +154,16 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
       }
       await wallet.account.connectPeer(peerUri);
     },
+    async whitelistSwap(swapstring) {
+      if (wallet === null) {
+        throw new PaymentValidationError('the wallet is not open');
+      }
+      const account = wallet.account as unknown as { taker?: (request: { swapstring: string }) => Promise<unknown> };
+      if (typeof account.taker !== 'function') {
+        throw new PaymentValidationError('this node cannot authorize a swap');
+      }
+      await account.taker({ swapstring });
+    },
     async decodeInvoice(invoice) {
       if (wallet === null) throw new PaymentValidationError('the wallet is not open');
       return decodedInvoiceView(await wallet.account.decodeInvoice(invoice));
