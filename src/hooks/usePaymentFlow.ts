@@ -136,7 +136,7 @@ function receiptForSettledSend(requestId: string, paymentHash: string): void {
 }
 
 export function usePaymentFlow() {
-  const { submitPayment, checkPayment, decodeInvoice, wallet } = useWalletSession();
+  const { submitPayment, checkPayment, decodeInvoice, refreshWallet, wallet } = useWalletSession();
   const watcher = useTransferWatcher();
   const [stage, setStage] = useState<PaymentFlowStage>('idle');
   const [proposal, setProposal] = useState<PaymentFlowProposal | null>(null);
@@ -556,6 +556,7 @@ export function usePaymentFlow() {
     if (result.status === 'settled') {
       journalSettledSend(proposal, submitted.paymentHash, paymentWalletRef.current);
       receiptForSettledSend(proposal.requestId, submitted.paymentHash);
+      void refreshWallet?.().catch(() => undefined);
       enterStage('settled');
     } else if (result.status === 'failed') {
       if (isNostrTransport()) {
@@ -565,7 +566,7 @@ export function usePaymentFlow() {
     } else {
       enterStage('unknown');
     }
-  }, [backToReview, enterStage, failWith, proposal, submitPayment, watcher]);
+  }, [backToReview, enterStage, failWith, proposal, refreshWallet, submitPayment, watcher]);
 
   /** Asks the node about the already-submitted payment; never resends. */
   const checkStatus = useCallback(async () => {
@@ -585,6 +586,7 @@ export function usePaymentFlow() {
         } else {
           console.warn('[metevo][journal] missing-proposal');
         }
+        void refreshWallet?.().catch(() => undefined);
         if (mountedRef.current && stageRef.current === 'unknown') {
           enterStage('settled');
         }
@@ -610,7 +612,7 @@ export function usePaymentFlow() {
     if (mountedRef.current && stageRef.current === 'unknown') {
       setNote('Still not confirmed. Do not pay again. Check again in a minute.');
     }
-  }, [checkPayment, enterStage, proposal]);
+  }, [checkPayment, enterStage, proposal, refreshWallet]);
 
   // The "not sure" card follows the payment by itself; the button stays for
   // people who want an answer now.

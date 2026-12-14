@@ -77,7 +77,7 @@ export function InvoiceRequestCard({
 }) {
   const styles = useThemedStyles(makeStyles);
   const inbox = useInvoiceInbox();
-  const { checkPayment, createUsdmInvoice, wallet } = useWalletSession();
+  const { checkPayment, createUsdmInvoice, refreshWallet, wallet } = useWalletSession();
   const { watchPayment, stopWatching } = useTransferWatcher();
   const request = parsePayload(payload);
   const requestId = request?.requestId ?? null;
@@ -209,12 +209,15 @@ export function InvoiceRequestCard({
         },
       });
       void safeWatchPayment(() => watchPayment(paymentHash)).then((result) => {
-        if (result.status === 'settled' && activeRequestIdRef.current === watchedRequestId) {
-          setReceived(true);
+        if (result.status === 'settled') {
+          void refreshWallet?.().catch(() => undefined);
+          if (activeRequestIdRef.current === watchedRequestId) {
+            setReceived(true);
+          }
         }
       });
     }
-  }, [checkPayment, createUsdmInvoice, expireRequest, inbox, request, wallet?.nodePubkey, watchPayment]);
+  }, [checkPayment, createUsdmInvoice, expireRequest, inbox, refreshWallet, request, wallet?.nodePubkey, watchPayment]);
 
   const decline = useCallback(async () => {
     setNote(null);
