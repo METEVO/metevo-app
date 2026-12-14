@@ -253,3 +253,32 @@ describe('createUsdmLightningInvoice', () => {
     expect(account.createLightningInvoice).not.toHaveBeenCalled();
   });
 });
+
+describe('whitelistSwapOnAccount', () => {
+  test('falls back to the native binding _node.taker when account.taker is absent', async () => {
+    const { whitelistSwapOnAccount } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const taker = jest.fn();
+    await whitelistSwapOnAccount({ _node: { taker } } as never, '1000/btc/100/rgb:asset/1/hash');
+    expect(taker).toHaveBeenCalledWith({ swapstring: '1000/btc/100/rgb:asset/1/hash' });
+  });
+
+  test('calls account.taker directly when exposed on the account facade', async () => {
+    const { whitelistSwapOnAccount } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const taker = jest.fn().mockResolvedValue(undefined);
+    await whitelistSwapOnAccount({ taker } as never, '1000/btc/100/rgb:asset/1/hash');
+    expect(taker).toHaveBeenCalledWith({ swapstring: '1000/btc/100/rgb:asset/1/hash' });
+  });
+
+  test('throws PaymentValidationError when neither account nor native binding exposes taker', async () => {
+    const { whitelistSwapOnAccount, PaymentValidationError } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    await expect(whitelistSwapOnAccount({} as never, '1000/btc/100/rgb:asset/1/hash')).rejects.toThrow(
+      PaymentValidationError,
+    );
+  });
+});

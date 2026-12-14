@@ -32,6 +32,7 @@ import {
   hasUsableChannelWith,
   refreshWalletTransfers,
   shutdownMetevoWallet,
+  whitelistSwapOnAccount,
 } from './compiled/services/metevo/wallet.js'
 import { createSessionGuard } from './compiled/services/metevo/sessionGuard.js'
 
@@ -669,11 +670,7 @@ async function connectPeer({ peerUri }) {
 }
 
 async function whitelistSwap({ swapstring }) {
-  const account = requireOpenWallet().account
-  if (typeof account.taker !== 'function') {
-    throw new PaymentValidationError('this node cannot authorize a swap')
-  }
-  await account.taker({ swapstring })
+  await whitelistSwapOnAccount(requireOpenWallet().account, swapstring)
 }
 
 async function vssBackup({ reason } = {}) {

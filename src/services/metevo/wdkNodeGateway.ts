@@ -158,11 +158,7 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
       if (wallet === null) {
         throw new PaymentValidationError('the wallet is not open');
       }
-      const account = wallet.account as unknown as { taker?: (request: { swapstring: string }) => Promise<unknown> };
-      if (typeof account.taker !== 'function') {
-        throw new PaymentValidationError('this node cannot authorize a swap');
-      }
-      await account.taker({ swapstring });
+      await loadWdkService().whitelistSwapOnAccount(wallet.account, swapstring);
     },
     async decodeInvoice(invoice) {
       if (wallet === null) throw new PaymentValidationError('the wallet is not open');

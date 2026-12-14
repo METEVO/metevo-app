@@ -10,6 +10,7 @@ import {
   MetevoPaymentStatus,
   PaymentValidationError,
   assertInvoiceMatchesReview,
+  requireExpectedAssetId,
 } from './paymentGuard';
 import { TransferInfo } from './transferWatcher';
 
@@ -21,6 +22,7 @@ export {
   getPaymentStatus,
   MetevoPaymentStatus,
   PaymentValidationError,
+  requireExpectedAssetId,
 };
 
 export interface MetevoWalletConfig {
@@ -393,6 +395,28 @@ export async function findAssetIdByTicker(
     /* ignore */
   }
   return null;
+}
+
+/**
+ * Taker side of an atomic swap: authorize the exact swapstring on the RLN node.
+ * `@utexo/wdk-rgb-lightning` intentionally leaves atomic swaps on the native
+ * binding (`account._node.taker`) rather than the high-level WDK account facade.
+ */
+export async function whitelistSwapOnAccount(
+  account: MetevoWallet['account'],
+  swapstring: string,
+): Promise<void> {
+  type TakerTarget = { taker?: (request: { swapstring: string }) => unknown };
+  const direct = account as unknown as TakerTarget & { _node?: TakerTarget };
+  if (typeof direct.taker === 'function') {
+    await Promise.resolve(direct.taker({ swapstring }));
+    return;
+  }
+  if (direct._node && typeof direct._node.taker === 'function') {
+    await Promise.resolve(direct._node.taker({ swapstring }));
+    return;
+  }
+  throw new PaymentValidationError('this node cannot authorize a swap');
 }
 
 export async function shutdownMetevoWallet(wallet: MetevoWallet): Promise<void> {
