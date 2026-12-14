@@ -1,3 +1,4 @@
+import { ASSET } from '../../config/asset';
 import { ENV } from '../../config/env';
 import { walletConfigFromDevice } from './deviceConfig';
 import { PaymentValidationError, assertInvoiceMatchesReview, requireExpectedAssetId, assertPayableInvoice, assertRgbReceiveRequest, decodedInvoiceView, getPaymentStatus } from './paymentGuard';
@@ -68,7 +69,10 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
       wallet = await createMetevoWallet(mnemonic, walletConfigFromDevice(device));
 
       onProgress('connecting-lsp', 'Connecting to the METEVO LSP…');
-      usdmAssetId = await findAssetIdByTicker(wallet.account);
+      usdmAssetId =
+        ASSET.assetId && ASSET.assetId.trim().length > 0
+          ? ASSET.assetId.trim()
+          : await findAssetIdByTicker(wallet.account, ASSET.ticker);
       if (device.lspPeerUri) {
         await connectLspPeer(wallet.account, device.lspPeerUri);
       }
@@ -190,6 +194,7 @@ export function createWdkWalletSessionGateway(): WalletSessionGateway {
         const { shutdownMetevoWallet } = loadWdkService();
         await shutdownMetevoWallet(wallet);
         wallet = null;
+        usdmAssetId = null;
       }
     },
   };

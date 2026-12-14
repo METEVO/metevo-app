@@ -107,6 +107,7 @@ let wallet = null
 let activeDataDir = null
 let activeVssEnabled = false
 let usdmAssetId = null
+let activeAssetTicker = undefined
 let lastObservedBalance = null
 let openInFlight = null
 let backupChain = Promise.resolve()
@@ -432,7 +433,15 @@ function triggerVssBackup(reason) {
   return backupChain
 }
 
-async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeoutMs, takeOver }) {
+async function openWalletImpl({
+  mnemonic,
+  walletConfig,
+  lspPeerUri,
+  channelTimeoutMs,
+  pinnedAssetId,
+  assetTicker,
+  takeOver,
+}) {
   emitProgress('opening-node', 'Opening…')
   console.log(
     '[worklet] openWallet dataDir:',
@@ -443,7 +452,22 @@ async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeo
     walletConfig.vssUrl ?? '(disabled)',
   )
 
+  const resolvedPinnedAssetId =
+    typeof pinnedAssetId === 'string' && pinnedAssetId.trim().length > 0
+      ? pinnedAssetId.trim()
+      : null
+  const resolvedAssetTicker =
+    typeof assetTicker === 'string' && assetTicker.trim().length > 0
+      ? assetTicker.trim()
+      : undefined
+
   if (wallet !== null && activeDataDir === walletConfig.dataDir) {
+    if (resolvedPinnedAssetId) {
+      usdmAssetId = resolvedPinnedAssetId
+    }
+    if (resolvedAssetTicker) {
+      activeAssetTicker = resolvedAssetTicker
+    }
     if (lspPeerUri) {
       await connectLspPeerIdempotent(wallet.account, lspPeerUri)
     }
@@ -469,7 +493,13 @@ async function openWalletImpl({ mnemonic, walletConfig, lspPeerUri, channelTimeo
   try {
     await unlockWalletNode(mnemonic, walletConfig, takeOver === true)
     sessionGuard.clearSecrets()
-    return await connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs })
+    return await connectAndProvision({
+      walletConfig,
+      lspPeerUri,
+      channelTimeoutMs,
+      pinnedAssetId: resolvedPinnedAssetId,
+      assetTicker: resolvedAssetTicker,
+    })
   } catch (cause) {
     await discardFailedOpen()
     throw cause
@@ -483,6 +513,8 @@ async function discardFailedOpen() {
   wallet = null
   activeDataDir = null
   activeVssEnabled = false
+  usdmAssetId = null
+  activeAssetTicker = undefined
   sessionGuard.releaseNode()
   if (failedWallet === null) {
     return
@@ -530,9 +562,23 @@ async function takeOverFromVss(mnemonic, walletConfig) {
   }
 }
 
-async function connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs }) {
+async function connectAndProvision({
+  walletConfig,
+  lspPeerUri,
+  channelTimeoutMs,
+  pinnedAssetId,
+  assetTicker,
+}) {
   await wallet.account.getNodeInfo()
-  usdmAssetId = await findAssetIdByTicker(wallet.account)
+  activeAssetTicker =
+    typeof assetTicker === 'string' && assetTicker.trim().length > 0
+      ? assetTicker.trim()
+      : undefined
+  if (typeof pinnedAssetId === 'string' && pinnedAssetId.trim().length > 0) {
+    usdmAssetId = pinnedAssetId.trim()
+  } else {
+    usdmAssetId = await findAssetIdByTicker(wallet.account, activeAssetTicker)
+  }
 
   emitProgress('connecting-lsp', 'Connecting to the METEVO LSP…')
   if (lspPeerUri) {
@@ -546,7 +592,7 @@ async function connectAndProvision({ walletConfig, lspPeerUri, channelTimeoutMs 
   while (!status.usdmChannelReady && Date.now() < deadline) {
     await waitFor(CHANNEL_POLL_INTERVAL_MS)
     if (!usdmAssetId) {
-      usdmAssetId = await findAssetIdByTicker(wallet.account)
+      usdmAssetId = await findAssetIdByTicker(wallet.account, activeAssetTicker)
     }
     status = await getMetevoWalletStatus(wallet.account, usdmAssetId)
   }
@@ -584,7 +630,7 @@ async function readStatus() {
     }
   }
   if (!usdmAssetId) {
-    usdmAssetId = await findAssetIdByTicker(wallet.account)
+    usdmAssetId = await findAssetIdByTicker(wallet.account, activeAssetTicker)
   }
   const status = await getMetevoWalletStatus(wallet.account, usdmAssetId)
   if (
@@ -610,7 +656,7 @@ async function submitPayment({ invoice, expected }) {
   assertPayableInvoice(invoice)
   const { account } = requireOpenWallet()
   if (expected) {
-    usdmAssetId = usdmAssetId || (await findAssetIdByTicker(account))
+    usdmAssetId = usdmAssetId || (await findAssetIdByTicker(account, activeAssetTicker))
     assertInvoiceMatchesReview(
       decodedInvoiceView(await account.decodeInvoice(invoice)),
       expected,
@@ -651,7 +697,7 @@ async function refreshTransfers() {
 async function createUsdmInvoice({ amountBaseUnits, expirySec }) {
   const { account } = requireOpenWallet()
   if (!usdmAssetId) {
-    usdmAssetId = await findAssetIdByTicker(account)
+    usdmAssetId = await findAssetIdByTicker(account, activeAssetTicker)
   }
   return createUsdmLightningInvoice(
     account,
@@ -704,8 +750,13 @@ async function shutdown() {
       wallet = null
       activeDataDir = null
       activeVssEnabled = false
+      usdmAssetId = null
+      activeAssetTicker = undefined
       sessionGuard.releaseNode()
     }
+  } else {
+    usdmAssetId = null
+    activeAssetTicker = undefined
   }
 }
 

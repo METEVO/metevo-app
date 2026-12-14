@@ -184,9 +184,20 @@ export async function getMetevoWalletStatus(
     );
   }
 
+  let lnBtcSpendableSat = 0;
+  for (const c of list) {
+    if (!c?.asset_id && c?.status !== 'Closing' && (c?.is_usable ?? c?.ready) === true) {
+      const msat = Number(c?.outbound_balance_msat ?? 0);
+      if (Number.isFinite(msat) && msat > 0) {
+        lnBtcSpendableSat += Math.floor(msat / 1000);
+      }
+    }
+  }
+  const onChainBtcSat = Number(balance?.vanilla?.spendable ?? 0);
+
   return {
     pubkey: info?.pubkey ?? null,
-    btcSpendableSat: Number(balance?.vanilla?.spendable ?? 0),
+    btcSpendableSat: (Number.isFinite(onChainBtcSat) ? onChainBtcSat : 0) + lnBtcSpendableSat,
     usdmBaseUnits,
     usdmChannelReady,
     usdmChannelOpen,

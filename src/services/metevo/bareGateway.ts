@@ -1,6 +1,7 @@
 import { AppState } from 'react-native';
 
 import { PaymentValidationError, describeInvoiceMismatch, requireExpectedAssetId } from './paymentGuard';
+import { ASSET } from '../../config/asset';
 import { ENV } from '../../config/env';
 import { regtestDevHooksEnabled } from '../../config/regtestDev';
 import {
@@ -215,6 +216,8 @@ export function createBareWalletSessionGateway(): WalletSessionGateway {
           walletConfig: walletConfigFromDevice(device),
           lspPeerUri: device.lspPeerUri ?? null,
           channelTimeoutMs: ENV.EXPO_PUBLIC_CHANNEL_PROVISION_TIMEOUT_MS,
+          pinnedAssetId: ASSET.assetId,
+          assetTicker: ASSET.ticker,
         });
         console.log('[metevo] openWallet: worklet reported success');
       } catch (cause) {
