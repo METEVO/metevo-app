@@ -10,6 +10,7 @@ import {
   MetevoPaymentStatus,
   PaymentValidationError,
   assertInvoiceMatchesReview,
+  requireExpectedAssetId,
 } from './paymentGuard';
 import { TransferInfo } from './transferWatcher';
 
@@ -21,6 +22,7 @@ export {
   getPaymentStatus,
   MetevoPaymentStatus,
   PaymentValidationError,
+  requireExpectedAssetId,
 };
 
 export interface MetevoWalletConfig {
@@ -177,14 +179,30 @@ export async function getMetevoWalletStatus(
       (c: any) => c?.peer_pubkey && (c.is_usable ?? c.ready) === true &&
         (c.asset_id ?? null) === effectiveAssetId,
     );
+    // A channel still confirming on-chain ("Opening") is not unreachable:
+    // keep the UI on "Opening your channel…" until it has opened at least once.
     usdmChannelOpen = list.some(
-      (c: any) => (c?.asset_id ?? null) === effectiveAssetId && c?.status !== 'Closing',
+      (c: any) =>
+        (c?.asset_id ?? null) === effectiveAssetId &&
+        c?.status !== 'Closing' &&
+        c?.status !== 'Opening',
     );
   }
 
+  let lnBtcSpendableSat = 0;
+  for (const c of list) {
+    if (!c?.asset_id && c?.status !== 'Closing' && (c?.is_usable ?? c?.ready) === true) {
+      const msat = Number(c?.outbound_balance_msat ?? 0);
+      if (Number.isFinite(msat) && msat > 0) {
+        lnBtcSpendableSat += Math.floor(msat / 1000);
+      }
+    }
+  }
+  const onChainBtcSat = Number(balance?.vanilla?.spendable ?? 0);
+
   return {
     pubkey: info?.pubkey ?? null,
-    btcSpendableSat: Number(balance?.vanilla?.spendable ?? 0),
+    btcSpendableSat: (Number.isFinite(onChainBtcSat) ? onChainBtcSat : 0) + lnBtcSpendableSat,
     usdmBaseUnits,
     usdmChannelReady,
     usdmChannelOpen,
@@ -393,6 +411,28 @@ export async function findAssetIdByTicker(
     /* ignore */
   }
   return null;
+}
+
+/**
+ * Taker side of an atomic swap: authorize the exact swapstring on the RLN node.
+ * `@utexo/wdk-rgb-lightning` intentionally leaves atomic swaps on the native
+ * binding (`account._node.taker`) rather than the high-level WDK account facade.
+ */
+export async function whitelistSwapOnAccount(
+  account: MetevoWallet['account'],
+  swapstring: string,
+): Promise<void> {
+  type TakerTarget = { taker?: (request: { swapstring: string }) => unknown };
+  const direct = account as unknown as TakerTarget & { _node?: TakerTarget };
+  if (typeof direct.taker === 'function') {
+    await Promise.resolve(direct.taker({ swapstring }));
+    return;
+  }
+  if (direct._node && typeof direct._node.taker === 'function') {
+    await Promise.resolve(direct._node.taker({ swapstring }));
+    return;
+  }
+  throw new PaymentValidationError('this node cannot authorize a swap');
 }
 
 export async function shutdownMetevoWallet(wallet: MetevoWallet): Promise<void> {

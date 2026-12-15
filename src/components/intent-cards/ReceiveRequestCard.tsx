@@ -104,7 +104,7 @@ export function ReceiveRequestCard({
   onClearIntent?: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
-  const { checkPayment, createUsdmInvoice, wallet } = useWalletSession();
+  const { checkPayment, createUsdmInvoice, refreshWallet, wallet } = useWalletSession();
   const walletKey = wallet?.nodePubkey ?? 'unavailable';
   const nfcStatus = useNfcStatus();
   const inPersonUnsupported = isLocalLinkNative() && nfcStatus === 'unsupported';
@@ -205,6 +205,7 @@ export function ReceiveRequestCard({
       }
       if (result.status === 'settled') {
         if (!created.paymentHash) recordReceived(baseUnits, 'remote');
+        void refreshWallet().catch(() => undefined);
         setStage('received');
       } else {
         setNote(
@@ -215,7 +216,7 @@ export function ReceiveRequestCard({
         setStage('request-error');
       }
     },
-    [createUsdmInvoice, recordReceivedWhenSettled, watcher],
+    [createUsdmInvoice, recordReceivedWhenSettled, refreshWallet, watcher],
   );
 
   /** Done on the amount panel: validates the typed amount, then invoices. */
@@ -300,6 +301,7 @@ export function ReceiveRequestCard({
       }
       if (result.status === 'settled') {
         if (!paymentHash) recordReceived(amountBaseUnits, 'in-person');
+        void refreshWallet().catch(() => undefined);
         setStage('local-received');
       } else {
         setNote(
@@ -325,7 +327,7 @@ export function ReceiveRequestCard({
       await link.stopGroup().catch(() => undefined);
       linkRef.current = null;
     }
-  }, [amountBaseUnits, createUsdmInvoice, recordReceivedWhenSettled, watcher]);
+  }, [amountBaseUnits, createUsdmInvoice, recordReceivedWhenSettled, refreshWallet, watcher]);
 
   const stopLocalReceive = useCallback(() => {
     cancelledRef.current = true;

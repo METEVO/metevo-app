@@ -253,3 +253,160 @@ describe('createUsdmLightningInvoice', () => {
     expect(account.createLightningInvoice).not.toHaveBeenCalled();
   });
 });
+
+describe('whitelistSwapOnAccount', () => {
+  test('falls back to the native binding _node.taker when account.taker is absent', async () => {
+    const { whitelistSwapOnAccount } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const taker = jest.fn();
+    await whitelistSwapOnAccount({ _node: { taker } } as never, '1000/btc/100/rgb:asset/1/hash');
+    expect(taker).toHaveBeenCalledWith({ swapstring: '1000/btc/100/rgb:asset/1/hash' });
+  });
+
+  test('calls account.taker directly when exposed on the account facade', async () => {
+    const { whitelistSwapOnAccount } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const taker = jest.fn().mockResolvedValue(undefined);
+    await whitelistSwapOnAccount({ taker } as never, '1000/btc/100/rgb:asset/1/hash');
+    expect(taker).toHaveBeenCalledWith({ swapstring: '1000/btc/100/rgb:asset/1/hash' });
+  });
+
+  test('throws PaymentValidationError when neither account nor native binding exposes taker', async () => {
+    const { whitelistSwapOnAccount, PaymentValidationError } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    await expect(whitelistSwapOnAccount({} as never, '1000/btc/100/rgb:asset/1/hash')).rejects.toThrow(
+      PaymentValidationError,
+    );
+  });
+});
+
+describe('getMetevoWalletStatus btcSpendableSat', () => {
+  test('adds usable BTC-only channel outbound sats to on-chain vanilla spendable', async () => {
+    const { getMetevoWalletStatus } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const account = {
+      getNodeInfo: jest.fn().mockResolvedValue({ pubkey: 'node-pk' }),
+      getBalanceDetails: jest.fn().mockResolvedValue({ vanilla: { spendable: 5_000 } }),
+      getTokenBalance: jest.fn().mockResolvedValue(0),
+      listChannels: jest.fn().mockResolvedValue({
+        channels: [
+          // Usable BTC-only channel (94,000.999 sats -> 94,000 sats)
+          {
+            channel_id: 'btc-usable',
+            peer_pubkey: 'peer-1',
+            asset_id: null,
+            status: 'Opened',
+            is_usable: true,
+            outbound_balance_msat: 94_000_999,
+          },
+          // Ready BTC-only channel without is_usable field (6,000 sats)
+          {
+            channel_id: 'btc-ready-fallback',
+            peer_pubkey: 'peer-2',
+            ready: true,
+            outbound_balance_msat: 6_000_500,
+          },
+        ],
+      }),
+    };
+
+    const status = await getMetevoWalletStatus(account as never, null);
+    expect(status.btcSpendableSat).toBe(105_000);
+  });
+
+  test('ignores RGB channel sats and Closing or unusable BTC channels', async () => {
+    const { getMetevoWalletStatus } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const account = {
+      getNodeInfo: jest.fn().mockResolvedValue({ pubkey: 'node-pk' }),
+      getBalanceDetails: jest.fn().mockResolvedValue({ vanilla: { spendable: 1_200 } }),
+      getTokenBalance: jest.fn().mockResolvedValue(0),
+      listChannels: jest.fn().mockResolvedValue({
+        channels: [
+          // Usable BTC channel: counted (50,000 sats)
+          {
+            channel_id: 'btc-ok',
+            peer_pubkey: 'peer-1',
+            asset_id: null,
+            status: 'Opened',
+            is_usable: true,
+            outbound_balance_msat: 50_000_000,
+          },
+          // RGB asset channel: ignored even though usable
+          {
+            channel_id: 'rgb-ch',
+            peer_pubkey: 'peer-2',
+            asset_id: 'rgb:usdm-asset',
+            asset_local_amount: 100_000_000,
+            status: 'Opened',
+            is_usable: true,
+            outbound_balance_msat: 30_000_000,
+          },
+          // Closing BTC channel: ignored
+          {
+            channel_id: 'btc-closing',
+            peer_pubkey: 'peer-3',
+            asset_id: null,
+            status: 'Closing',
+            is_usable: true,
+            outbound_balance_msat: 40_000_000,
+          },
+          // Unusable BTC channel (is_usable: false takes precedence over ready: true): ignored
+          {
+            channel_id: 'btc-unusable',
+            peer_pubkey: 'peer-4',
+            asset_id: null,
+            status: 'Opened',
+            is_usable: false,
+            ready: true,
+            outbound_balance_msat: 20_000_000,
+          },
+          // Not-ready BTC channel without is_usable: ignored
+          {
+            channel_id: 'btc-not-ready',
+            peer_pubkey: 'peer-5',
+            status: 'Opened',
+            ready: false,
+            outbound_balance_msat: 10_000_000,
+          },
+        ],
+      }),
+    };
+
+    const status = await getMetevoWalletStatus(account as never, 'rgb:usdm-asset');
+    expect(status.btcSpendableSat).toBe(51_200);
+  });
+
+  test('does not mark an Opening RGB channel as unreachable (usdmChannelOpen stays false)', async () => {
+    const { getMetevoWalletStatus } = jest.requireActual(
+      '../../src/services/metevo/wallet',
+    ) as typeof import('../../src/services/metevo/wallet');
+    const account = {
+      getNodeInfo: jest.fn().mockResolvedValue({ pubkey: 'node-pk' }),
+      getBalanceDetails: jest.fn().mockResolvedValue({ vanilla: { spendable: 0 } }),
+      getTokenBalance: jest.fn().mockResolvedValue(0),
+      listChannels: jest.fn().mockResolvedValue({
+        channels: [
+          {
+            channel_id: 'rgb-opening',
+            peer_pubkey: 'peer-1',
+            asset_id: 'rgb:usdm-asset',
+            asset_local_amount: 0,
+            status: 'Opening',
+            ready: false,
+            is_usable: false,
+          },
+        ],
+      }),
+    };
+
+    const status = await getMetevoWalletStatus(account as never, 'rgb:usdm-asset');
+    expect(status.usdmChannelReady).toBe(false);
+    expect(status.usdmChannelOpen).toBe(false);
+  });
+});

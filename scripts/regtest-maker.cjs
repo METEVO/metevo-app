@@ -17,7 +17,13 @@ const MAKER_NODE_TOKEN = process.env.MAKER_NODE_TOKEN ?? '';
 const PORT = Number(process.env.MAKER_API_PORT ?? 9090);
 const ASSET_ID = process.env.MAKER_ASSET_ID ?? '';
 const ASSET_TICKER = process.env.MAKER_ASSET_TICKER ?? 'USDT';
-const ASSET_PRECISION = Number(process.env.MAKER_ASSET_PRECISION ?? 8);
+const DEFAULT_ASSET_PRECISION = ASSET_TICKER.toUpperCase() === 'USDT' ? 6 : 8;
+const ASSET_PRECISION = Number(
+  process.env.MAKER_ASSET_PRECISION !== undefined && process.env.MAKER_ASSET_PRECISION !== ''
+    ? process.env.MAKER_ASSET_PRECISION
+    : DEFAULT_ASSET_PRECISION,
+);
+const MAKER_NETWORK = process.env.MAKER_NETWORK?.trim().toLowerCase() || '';
 const ASSET_PER_SAT = Number(process.env.MAKER_ASSET_PER_SAT ?? 100000);
 const HTLC_MIN_MSAT = Number(process.env.MAKER_HTLC_MIN_MSAT ?? 3_000_000);
 const QUOTE_TTL_MS = 60_000;
@@ -30,6 +36,7 @@ if (!ASSET_ID) {
 
 const quotes = new Map();
 const inits = new Map();
+let cachedNetwork = MAKER_NETWORK || null;
 
 async function nodeCall(method, path, body) {
   const controller = new AbortController();
@@ -59,6 +66,21 @@ async function nodeCall(method, path, body) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function resolveNetwork() {
+  if (cachedNetwork !== null) return cachedNetwork;
+  try {
+    const info = await nodeCall('GET', '/networkinfo', null);
+    const network = typeof info?.network === 'string' ? info.network.trim().toLowerCase() : '';
+    if (network.length > 0) {
+      cachedNetwork = network;
+      return cachedNetwork;
+    }
+  } catch {
+    // Fall back to regtest if /networkinfo is unavailable.
+  }
+  return 'regtest';
 }
 
 async function listAssets() {
@@ -119,9 +141,11 @@ async function route(request, response) {
   const path = url.pathname.replace(/^\/api\/v1/, '');
   try {
     if (request.method === 'GET' && path === '/market/assets') {
-      return json(response, 200, { assets: await listAssets(), network: 'regtest', total: 1, limit: 50, offset: 0, timestamp: Date.now() });
+      const [assets, network] = await Promise.all([listAssets(), resolveNetwork()]);
+      return json(response, 200, { assets, network, total: assets.length, limit: 50, offset: 0, timestamp: Date.now() });
     }
     if (request.method === 'GET' && path === '/market/pairs') {
+      const network = await resolveNetwork();
       return json(response, 200, {
         pairs: [{
           id: 'btc-asset',
@@ -135,7 +159,7 @@ async function route(request, response) {
           quote_asset: ASSET_TICKER,
           quote_asset_id: ASSET_ID,
         }],
-        network: 'regtest',
+        network,
       });
     }
     if (request.method === 'POST' && path === '/market/pairs/routes') {

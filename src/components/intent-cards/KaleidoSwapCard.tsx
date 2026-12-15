@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 
 import { ASSET, baseUnitsToWhole } from '../../config/asset';
 import { metevoDesignTokens } from '../../design/designTokens';
@@ -18,9 +18,9 @@ export function KaleidoSwapCard({ onClearIntent }: IntentCardProps) {
   const styles = useThemedStyles(makeStyles);
   const busy = ['quoting', 'authorizing', 'executing'].includes(state.stage);
   return (
-    <ScrollView contentContainerStyle={styles.canvas} keyboardShouldPersistTaps="handled">
+    <View style={styles.canvas}>
       <Text style={styles.title}>Swap sats for {ASSET.displayLabel}</Text>
-      <Text style={styles.body}>Pay with sats over Lightning.</Text>
+      {state.stage === 'entry' && <Text style={styles.body}>Pay with sats over Lightning.</Text>}
       {!enabled && <Text style={styles.notice}>Swap is not enabled on this build.</Text>}
       {state.stage === 'entry' && (
         <>
@@ -110,7 +110,7 @@ export function KaleidoSwapCard({ onClearIntent }: IntentCardProps) {
         variant="outlined"
         onPress={() => onClearIntent?.()}
       />
-    </ScrollView>
+    </View>
   );
 }
 

@@ -140,6 +140,57 @@ describe('remote RLN wallet gateway', () => {
     });
   });
 
+  test('adds usable BTC-only channel outbound sats to btcSpendableSat and ignores RGB, Closing, and unusable channels', async () => {
+    const client = fakeClient({
+      btcBalance: jest.fn(async () => ({
+        vanilla: { settled: 0, future: 0, spendable: 0 },
+        colored: { settled: 0, future: 0, spendable: 0 },
+      })),
+      listChannels: jest.fn(async () => [
+        // Usable RGB channel: must NOT add its BTC reserve sats to btcSpendableSat
+        {
+          ...usableUsdmChannel(),
+          status: 'Opened',
+          outbound_balance_msat: 30_000_000,
+        },
+        // Usable BTC-only channel: 94,000.999 sats -> 94,000 sats
+        {
+          channel_id: 'btc-usable',
+          peer_pubkey: PEER_PUBKEY,
+          is_usable: true,
+          status: 'Opened',
+          asset_id: null,
+          outbound_balance_msat: 94_000_999,
+        },
+        // Closing BTC-only channel: ignored
+        {
+          channel_id: 'btc-closing',
+          peer_pubkey: PEER_PUBKEY,
+          is_usable: true,
+          status: 'Closing',
+          asset_id: null,
+          outbound_balance_msat: 25_000_000,
+        },
+        // Unusable BTC-only channel: ignored
+        {
+          channel_id: 'btc-unusable',
+          peer_pubkey: PEER_PUBKEY,
+          is_usable: false,
+          ready: true,
+          status: 'Opened',
+          asset_id: null,
+          outbound_balance_msat: 15_000_000,
+        },
+      ]),
+    });
+    const { gateway } = await openedGateway(client);
+    await expect(gateway.readStatus()).resolves.toMatchObject({
+      btcSpendableSat: 94_000,
+      balanceUsdmBaseUnits: 40_100,
+      channelReady: true,
+    });
+  });
+
   test('a channel for another asset does not count as USDm-ready', async () => {
     const client = fakeClient({
       listChannels: jest.fn(async () => [{ ...usableUsdmChannel(), asset_id: 'rgb:other' }]),

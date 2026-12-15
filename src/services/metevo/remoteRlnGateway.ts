@@ -142,7 +142,7 @@ export function createRemoteRlnWalletSessionGateway(
       return {
         usdmAssetId,
         nodePubkey: info.pubkey,
-        btcSpendableSat: btc.vanilla.spendable,
+        btcSpendableSat: btc.vanilla.spendable + spendableLnBtcSat(channels),
         // Spendable over Lightning; the on-chain figure still counts the
         // allocation that funds the channel.
         balanceUsdmBaseUnits: usdm === null ? null : usdm.offchain_outbound,
@@ -251,6 +251,26 @@ export function createRemoteRlnWalletSessionGateway(
       usdmAssetId = null;
     },
   };
+}
+
+type RlnChannelWithBtcFields = RlnChannel & {
+  outbound_balance_msat?: number | null;
+  status?: string | null;
+  ready?: boolean | null;
+};
+
+function spendableLnBtcSat(channels: RlnChannel[]): number {
+  let total = 0;
+  for (const raw of channels) {
+    const c = raw as RlnChannelWithBtcFields;
+    if (!c.asset_id && c.status !== 'Closing' && (c.is_usable ?? c.ready) === true) {
+      const msat = Number(c.outbound_balance_msat ?? 0);
+      if (Number.isFinite(msat) && msat > 0) {
+        total += Math.floor(msat / 1000);
+      }
+    }
+  }
+  return total;
 }
 
 function toTransferInfo(transfer: RlnTransfer): TransferInfo {
