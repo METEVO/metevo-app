@@ -18,6 +18,7 @@ import {
 import { useBackAction } from '../../hooks/useBackAction';
 import { useKeepScreenOn } from '../../hooks/useKeepScreenOn';
 import { useTransferWatcher } from '../../hooks/useTransferWatcher';
+import { speakAnnouncement } from '../../services/spokenInteraction';
 import { useWalletSession } from '../../hooks/useWalletSession';
 import { ASSET, baseUnitsToWhole, wholeToBaseUnits } from '../../config/asset';
 import { ENV } from '../../config/env';
@@ -187,6 +188,7 @@ export function ReceiveRequestCard({
         console.log('[metevo] invoice ready:', created.invoice);
       }
       setStage('waiting');
+      speakAnnouncement('Invoice ready. Review and confirm.');
       if (created.paymentHash) {
         recordReceivedWhenSettled(created.paymentHash, baseUnits, 'remote');
       }
